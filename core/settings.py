@@ -56,6 +56,7 @@ TEMPLATES = [
                 'django.contrib.messages.context_processors.messages',
                 'django.template.context_processors.media',
                 'django.template.context_processors.static',
+                'gestion.utils.permisos_context',
             ],
         },
     },
@@ -135,4 +136,7 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'panel_ejecutivo'
 LOGOUT_REDIRECT_URL = 'login'
+
+# TTL de caché en segundos para API de Estadísticas
+ESTADISTICAS_CACHE_TTL = 60
 

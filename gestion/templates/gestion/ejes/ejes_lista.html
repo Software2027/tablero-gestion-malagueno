@@ -1,0 +1,97 @@
+{% extends 'base/base_panel.html' %}
+{% load static %}
+
+{% block title %}Ejes Estratégicos{% endblock %}
+
+{% block content %}
+<header>
+    <div>
+        <h2>Ejes Estratégicos de Gestión</h2>
+        <p>Planificación macro municipal que agrupa proyectos transversales de las secretarías</p>
+    </div>
+    <div class="actions">
+        {% if puede_gestionar_ejes %}
+        <a href="{% url 'gestion:eje_create' %}" class="btn btn-primary">
+            <i class="fa-solid fa-plus fa-fw"></i> Nuevo Eje
+        </a>
+        {% endif %}
+        <a href="{% url 'gestion:proyecto_list' %}" class="btn alt">
+            <i class="fa-solid fa-diagram-project fa-fw"></i> Ver Proyectos
+        </a>
+    </div>
+</header>
+
+<div class="panel" style="margin-bottom: 20px;">
+    <form method="get" style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
+        <input type="text" name="q" value="{{ request.GET.q|default:'' }}" class="form-input" placeholder="Buscar eje por nombre o descripción..." style="flex: 1; min-width: 240px;">
+        <button type="submit" class="btn btn-primary"><i class="fa-solid fa-magnifying-glass fa-fw"></i> Buscar</button>
+        {% if request.GET.q %}
+        <a href="{% url 'gestion:eje_list' %}" class="btn alt">Limpiar</a>
+        {% endif %}
+    </form>
+</div>
+
+<div class="panel">
+    <h3>
+        <span><i class="fa-solid fa-compass fa-fw" style="color: var(--color-primary);"></i> Ejes Activos</span>
+        <span class="muted" style="font-size: 13px; font-weight: normal;">Total: <b>{{ ejes_info|length }}</b></span>
+    </h3>
+
+    {% if ejes_info %}
+    <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 16px; margin-top: 14px;">
+        {% for item in ejes_info %}
+        <div class="card" style="border: 1px solid #dce5ef; border-radius: 12px; padding: 18px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px;">
+            <div>
+                <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;">
+                    <a href="{% url 'gestion:eje_detail' item.eje.pk %}" style="font-size: 16px; font-weight: 800; color: #102b4f; text-decoration: none;">
+                        {{ item.eje.nombre }}
+                    </a>
+                    <span class="badge" style="background: #eaf4ea; color: #166534; font-size: 11px; padding: 3px 8px; border-radius: 999px; font-weight: 700; white-space: nowrap;">
+                        {{ item.total_proyectos }} proyecto(s)
+                    </span>
+                </div>
+                <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px;">
+                    <span class="badge" style="background: #e0f2fe; color: #0369a1; font-size: 11px; padding: 2px 8px; border-radius: 6px; font-weight: 700;">
+                        <i class="fa-solid fa-tag fa-fw"></i> {{ item.eje.get_tipo_display }}
+                    </span>
+                    {% for sec in item.eje.responsables.all %}
+                    <span class="badge" style="background: #f1f5f9; color: #334155; font-size: 11px; padding: 2px 8px; border-radius: 6px; font-weight: 600;">
+                        <i class="fa-solid fa-building fa-fw"></i> {{ sec.codigo }}
+                    </span>
+                    {% endfor %}
+                </div>
+                <p class="muted" style="font-size: 13px; margin-top: 8px;">
+                    {{ item.eje.descripcion|default:"Sin descripción cargada."|truncatechars:140 }}
+                </p>
+            </div>
+
+            <div>
+                <div style="display: flex; gap: 12px; font-size: 12px; color: #475569; margin-bottom: 12px;">
+                    <span><i class="fa-solid fa-spinner fa-fw" style="color: #0284c7;"></i> {{ item.en_ejecucion }} en ejecución</span>
+                    <span><i class="fa-solid fa-circle-check fa-fw" style="color: #338c33;"></i> {{ item.finalizados }} finalizados</span>
+                </div>
+                <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                    <a href="{% url 'gestion:eje_detail' item.eje.pk %}" class="btn alt" style="font-size: 12px; padding: 6px 12px;">
+                        <i class="fa-solid fa-eye fa-fw"></i> Detalle
+                    </a>
+                    {% if puede_gestionar_ejes %}
+                    <a href="{% url 'gestion:eje_update' item.eje.pk %}" class="btn alt" style="font-size: 12px; padding: 6px 12px;">
+                        <i class="fa-solid fa-pen fa-fw"></i> Editar
+                    </a>
+                    <form method="post" action="{% url 'gestion:eje_delete' item.eje.pk %}" style="display: inline;" onsubmit="return confirm('¿Desactivar este Eje Estratégico?');">
+                        {% csrf_token %}
+                        <button type="submit" class="btn alt" style="font-size: 12px; padding: 6px 12px; color: #991b1b; border-color: #fecaca;">
+                            <i class="fa-solid fa-ban fa-fw"></i> Desactivar
+                        </button>
+                    </form>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    {% else %}
+    <p class="muted" style="margin-top: 12px;">No hay ejes estratégicos activos registrados.</p>
+    {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,62 @@
+{% extends 'base/base_panel.html' %}
+{% load static %}
+
+{% block title %}Reconducción de Tarea · {{ tarea.titulo }}{% endblock %}
+
+{% block content %}
+<header>
+    <div>
+        <h2>Nueva Reconducción de Tarea</h2>
+        <p>{{ tarea.titulo }}{% if tarea.proyecto %} · Proyecto: <b>{{ tarea.proyecto.nombre }}</b> (MCA: ${{ tarea.proyecto.mca_calculado|floatformat:2 }}){% endif %}</p>
+    </div>
+    <div class="actions">
+        {% if tarea.proyecto %}
+        <a href="{% url 'gestion:proyecto_detail' tarea.proyecto.pk %}" class="btn alt">
+            <i class="fa-solid fa-arrow-left fa-fw"></i> Volver al Proyecto
+        </a>
+        {% else %}
+        <a href="{% url 'tarea_seguimiento' tarea.pk %}" class="btn alt">
+            <i class="fa-solid fa-arrow-left fa-fw"></i> Volver a Seguimiento
+        </a>
+        {% endif %}
+    </div>
+</header>
+
+<div class="panel" style="max-width: 640px; margin: 0 auto;">
+    <form method="post">
+        {% csrf_token %}
+        {% if form.errors %}
+        <div class="note barrio-warning" style="margin-bottom: 16px;">
+            {{ form.errors }}
+        </div>
+        {% endif %}
+
+        <div class="field">
+            <label for="id_monto_ajuste">Monto de Ajuste ($ ARS) <span class="req-star">*</span></label>
+            {{ form.monto_ajuste }}
+            <small class="muted">Puede ser positivo o negativo, siempre que el MCA del proyecto no quede negativo.</small>
+        </div>
+
+        <div class="field">
+            <label for="id_fecha">Fecha de Reconducción <span class="req-star">*</span></label>
+            {{ form.fecha }}
+        </div>
+
+        <div class="field">
+            <label for="id_motivo">Motivo de la Reconducción <span class="req-star">*</span></label>
+            {{ form.motivo }}
+        </div>
+
+        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px;">
+            {% if tarea.proyecto %}
+            <a href="{% url 'gestion:proyecto_detail' tarea.proyecto.pk %}" class="btn alt">Cancelar</a>
+            {% else %}
+            <a href="{% url 'tarea_seguimiento' tarea.pk %}" class="btn alt">Cancelar</a>
+            {% endif %}
+            <button type="submit" class="btn btn-primary">
+                <i class="fa-solid fa-shuffle fa-fw"></i> Guardar Reconducción
+            </button>
+        </div>
+    </form>
+</div>
+{% endblock %}

@@ -35,6 +35,12 @@
     <!-- 1. IDENTIFICACIÓN Y RESPONSABLES -->
     <div class="panel">
         <h3><i class="fa-solid fa-id-card fa-fw"></i> 1. Identificación y Responsables</h3>
+
+        <div class="field">
+            <label for="id_proyecto">Proyecto Padre <span class="req-star">*</span></label>
+            {{ form.proyecto }}
+            {% if form.proyecto.errors %}<div class="muted" style="color: var(--color-status-red);">{{ form.proyecto.errors }}</div>{% endif %}
+        </div>
         
         <div class="field">
             <label for="id_titulo">Título de la tarea / intervención <span class="req-star">*</span></label>
@@ -54,7 +60,7 @@
             </div>
 
             <div class="field">
-                <label for="id_direccion">Dirección ejecutora</label>
+                <label for="id_direccion">Dirección / Subdirección Responsable (única)</label>
                 {{ form.direccion }}
             </div>
         </div>
@@ -93,11 +99,34 @@
             </div>
         </div>
 
-        <div class="field">
-            <label for="id_areas_intervinientes">Áreas intervinientes (articulación intersecretarías)</label>
-            {{ form.areas_intervinientes }}
-            <small class="muted">Mantenga presionada la tecla Ctrl (o Cmd) para seleccionar varias secretarías participantes.</small>
+        {% if es_dev or es_intendencia or es_asesoria %}
+        <div style="margin-top: 14px; padding-top: 14px; border-top: 1px dashed #e2e8f0;">
+            <div class="field" style="margin-bottom: 10px;">
+                <label>Articulación y Colaboradores</label>
+                <label class="priority-toggle">
+                    {{ form.es_otra }}
+                    <span><i class="fa-solid fa-handshake" style="color: #0284c7; margin-right: 5px;"></i> ¿Participan otras áreas colaboradoras?</span>
+                </label>
+                <small class="muted">Active esta opción si otras Secretarías o Direcciones colaboran en la ejecución y seguimiento de esta tarea.</small>
+            </div>
+
+            <div id="bloqueColaboradores" style="display: none; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px;">
+                <div class="grid2">
+                    <div class="field">
+                        <label for="id_areas_intervinientes">Secretarías colaboradoras (filtro opcional)</label>
+                        {{ form.areas_intervinientes }}
+                        <small class="muted">Si elige Secretarías aquí, se filtrarán sus Direcciones al lado. También se vinculan automáticamente al elegir una Dirección.</small>
+                    </div>
+                    <div class="field">
+                        <label for="id_direcciones_invitadas">Direcciones / Subdirecciones colaboradoras</label>
+                        {{ form.direcciones_invitadas }}
+                        {% if form.direcciones_invitadas.errors %}<div class="muted" style="color: var(--color-status-red);">{{ form.direcciones_invitadas.errors }}</div>{% endif %}
+                        <small class="muted">Las dependencias seleccionadas recibirán notificación y podrán cargar seguimiento.</small>
+                    </div>
+                </div>
+            </div>
         </div>
+        {% endif %}
     </div>
 
     <!-- 2. PLANIFICACIÓN Y AVANCES -->
@@ -126,6 +155,7 @@
             </div>
         </div>
 
+        {% if form.instance.pk %}
         <div class="grid2">
             <div class="field">
                 <label for="id_porcentaje_general">Avance general (%)</label>
@@ -142,17 +172,33 @@
 
         <div class="field">
             <label>Avance financiero (%) — cálculo automático</label>
-            <input type="text" id="live_avance_financiero" readonly value="{% if form.instance.pk %}{{ form.instance.porcentaje_financiero }}%{% else %}0.00%{% endif %}" style="background: #f8fafc; color: #12395f; font-weight: 700;">
+            <input type="text" id="live_avance_financiero" readonly value="{{ form.instance.porcentaje_financiero }}%" style="background: #f8fafc; color: #12395f; font-weight: 700;">
             <small class="muted">Calculado en tiempo real: (Pagado / Monto Contractual Actualizado) × 100.</small>
         </div>
+        {% else %}
+        <small class="muted" style="display: block; margin-top: 6px;">
+            Los porcentajes de avance general, físico y financiero comienzan en 0% y se actualizan luego en edición o seguimiento.
+        </small>
+        {% endif %}
     </div>
 
     <!-- 3. MATRIZ PRESUPUESTARIA Y FINANCIERA -->
     <div class="panel">
         <h3><i class="fa-solid fa-coins fa-fw"></i> 3. Presupuesto y Ejecución Financiera (ARS)</h3>
-        <p class="muted" style="margin-bottom: 16px;">
+        <p class="muted" style="margin-bottom: 12px;">
             El avance presupuestario se mide por devengado y el avance financiero por pagos realizados. Los importes no deben duplicarse.
         </p>
+
+        <div id="proyectoPresupuestoBox" class="note" style="display: none; margin-bottom: 16px; background: #f0fdf4; border: 1.5px solid #bbf7d0; border-radius: 10px; padding: 12px 16px; color: #14532d;">
+            <div style="font-weight: 800; font-size: 13px; margin-bottom: 6px;">
+                <i class="fa-solid fa-diagram-project fa-fw"></i> Presupuesto General del Proyecto: <span id="proyPresNombre">—</span>
+            </div>
+            <div style="display: flex; gap: 18px; flex-wrap: wrap; font-size: 12.5px;">
+                <span>Presupuesto / MCA Proyecto: <b id="proyPresMca">$0,00</b></span>
+                <span>Comprometido en otras tareas: <b id="proyPresComprometido">$0,00</b></span>
+                <span>Saldo disponible: <b id="proyPresDisponible" style="color: #166534;">$0,00</b></span>
+            </div>
+        </div>
 
         <div class="grid2">
             <div class="field">
@@ -166,6 +212,7 @@
             </div>
         </div>
 
+        {% if form.instance.pk %}
         <div class="grid2">
             <div class="field">
                 <label for="id_redeterminaciones">Redeterminaciones de precios ($)</label>
@@ -209,6 +256,11 @@
                 <span>Devengado Pendiente: <b id="livePendiente" style="color: #92400e;">$0,00</b></span>
             </div>
         </div>
+        {% else %}
+        <small class="muted" style="display: block; margin-top: 6px;">
+            Las redeterminaciones, ampliaciones, devengado, pagado y pagos en trámite comienzan en $0,00 y se cargan durante la ejecución.
+        </small>
+        {% endif %}
 
         <div id="liveFinancialWarning" class="note barrio-warning" style="display: none; margin-top: 10px;"></div>
     </div>
@@ -342,4 +394,91 @@
 {{ mapa_barrios_json|safe }}
 </script>
 {% endif %}
+
+{% if mapa_proyectos_json %}
+<script id="mapaProyectosData" type="application/json">
+{{ mapa_proyectos_json|safe }}
+</script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const dataEl = document.getElementById('mapaProyectosData');
+    const proySelect = document.getElementById('id_proyecto');
+    const box = document.getElementById('proyectoPresupuestoBox');
+    if (!dataEl || !proySelect || !box) return;
+
+    let mapa = {};
+    try { mapa = JSON.parse(dataEl.textContent); } catch (e) { return; }
+
+    function fmtARS(n) {
+        return '$' + (Number(n) || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function actualizarResumenProyecto() {
+        const info = mapa[String(proySelect.value)];
+        if (!info) {
+            box.style.display = 'none';
+            return;
+        }
+        document.getElementById('proyPresNombre').textContent = info.nombre;
+        document.getElementById('proyPresMca').textContent = fmtARS(info.mca);
+        document.getElementById('proyPresComprometido').textContent = fmtARS(info.comprometido_otras);
+        const dispEl = document.getElementById('proyPresDisponible');
+        dispEl.textContent = fmtARS(info.disponible);
+        dispEl.style.color = info.disponible < 0 ? '#dc2626' : '#166534';
+        box.style.display = 'block';
+    }
+
+    proySelect.addEventListener('change', actualizarResumenProyecto);
+    actualizarResumenProyecto();
+});
+</script>
+{% endif %}
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const chkColab = document.getElementById('id_es_otra');
+    const bloqueColab = document.getElementById('bloqueColaboradores');
+    const secSelect = document.getElementById('id_areas_intervinientes');
+    const dirSelect = document.getElementById('id_direcciones_invitadas');
+
+    if (chkColab && bloqueColab) {
+        function syncBloqueColab() {
+            const tieneDirs = dirSelect && Array.from(dirSelect.options).some(function (o) { return o.selected; });
+            const tieneSecs = secSelect && Array.from(secSelect.options).some(function (o) { return o.selected; });
+            if (tieneDirs || tieneSecs) {
+                chkColab.checked = true;
+            }
+            bloqueColab.style.display = chkColab.checked ? 'block' : 'none';
+        }
+        chkColab.addEventListener('change', function () {
+            bloqueColab.style.display = chkColab.checked ? 'block' : 'none';
+        });
+        syncBloqueColab();
+    }
+
+    // Filtrar opciones visibles de Direcciones Colaboradoras según Secretarías elegidas
+    if (secSelect && dirSelect) {
+        function filtrarDirsPorSecretaria() {
+            const codigos = Array.from(secSelect.selectedOptions).map(function (o) {
+                const m = (o.textContent || '').match(/\(([^)]+)\)\s*$/);
+                return m ? m[1] : '';
+            }).filter(Boolean);
+
+            const wrapper = dirSelect.nextElementSibling;
+            if (!wrapper || !wrapper.classList.contains('ms-pro')) return;
+            wrapper.querySelectorAll('.ms-pro-item').forEach(function (row) {
+                if (codigos.length === 0) {
+                    row.style.display = 'flex';
+                    return;
+                }
+                const txt = row.textContent || '';
+                const coincide = codigos.some(function (c) { return txt.indexOf(c) !== -1; });
+                row.style.display = coincide ? 'flex' : 'none';
+            });
+        }
+        secSelect.addEventListener('change', filtrarDirsPorSecretaria);
+        filtrarDirsPorSecretaria();
+    }
+});
+</script>
 {% endblock %}

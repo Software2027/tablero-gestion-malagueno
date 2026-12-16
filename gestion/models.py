@@ -2,6 +2,7 @@ from django.db import models
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
 from django.utils import timezone
+from django.utils.functional import cached_property
 from datetime import date
 from decimal import Decimal
 
@@ -32,41 +33,88 @@ class Area(models.Model):
 
 class Direccion(models.Model):
     """
-    Representa una Dirección o sub-área dependiente de una Secretaría.
+    Representa una dependencia operativa dentro de una Secretaría:
+    Subsecretaría, Dirección General, Dirección, Subdirección, Unidad Asesora o Subjefatura.
+    Soporta jerarquía padre-hijo mediante `padre`.
     """
+    class TipoDependencia(models.TextChoices):
+        SUBSECRETARIA = 'SUBSECRETARIA', 'Subsecretaría'
+        DIRECCION_GENERAL = 'DIRECCION_GENERAL', 'Dirección General'
+        DIRECCION = 'DIRECCION', 'Dirección'
+        SUBDIRECCION = 'SUBDIRECCION', 'Subdirección'
+        UNIDAD_ASESORA = 'UNIDAD_ASESORA', 'Unidad Asesora'
+        SUBJEFATURA = 'SUBJEFATURA', 'Subjefatura'
+
     area = models.ForeignKey(
         Area,
         on_delete=models.CASCADE,
         related_name="direcciones",
         verbose_name="Área / Secretaría Superior"
     )
-    nombre = models.CharField(max_length=150, verbose_name="Nombre de la Dirección")
-    responsable_nombre = models.CharField(max_length=150, blank=True, verbose_name="Director / Responsable")
+    padre = models.ForeignKey(
+        'self',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="subdependencias",
+        verbose_name="Dependencia Superior (Padre)"
+    )
+    tipo = models.CharField(
+        max_length=25,
+        choices=TipoDependencia.choices,
+        default=TipoDependencia.DIRECCION,
+        verbose_name="Tipo de Dependencia"
+    )
+    nombre = models.CharField(max_length=150, verbose_name="Nombre de la Dependencia")
+    responsable_nombre = models.CharField(max_length=150, blank=True, verbose_name="Responsable / Titular")
     orden = models.PositiveIntegerField(default=0, verbose_name="Orden Jerárquico")
     activo = models.BooleanField(default=True, verbose_name="Activa")
 
     class Meta:
-        verbose_name = "Dirección"
-        verbose_name_plural = "Direcciones"
+        verbose_name = "Dirección / Subdirección"
+        verbose_name_plural = "Direcciones y Subdirecciones"
         ordering = ['area', 'orden', 'id']
 
+    def obtener_ids_jerarquia(self) -> list[int]:
+        """Devuelve el ID propio y recursivamente los IDs de todas las subdependencias activas."""
+        visitados = []
+        cola = [self]
+        while cola:
+            actual = cola.pop(0)
+            if actual.pk and actual.pk not in visitados:
+                visitados.append(actual.pk)
+                cola.extend(list(actual.subdependencias.filter(activo=True)))
+        return visitados
+
     def __str__(self):
+        if self.padre_id:
+            return f"{self.nombre} ({self.padre.nombre} · {self.area.codigo})"
         return f"{self.nombre} - {self.area.codigo}"
 
 
 class PerfilUsuario(models.Model):
     """
     Extensión del modelo auth.User para gestionar roles y dependencias organizativas.
+    Nota: El rol DEV se detecta mediante `user.is_superuser=True` y no requiere perfil.
     """
-    ROL_INTENDENCIA = 'INTENDENCIA'
-    ROL_ASESORIA = 'ASESORIA'
-    ROL_SECRETARIA = 'SECRETARIA'
+    class Rol(models.TextChoices):
+        DEV = 'DEV', 'Desarrollador (Superusuario)'
+        INTENDENCIA = 'INTENDENCIA', 'Intendencia'
+        ASESORIA = 'ASESORIA', 'Asesoría Técnica'
+        SECRETARIA = 'SECRETARIA', 'Secretaría'
+        DIRECCION = 'DIRECCION', 'Dirección'
+        SUBDIRECCION = 'SUBDIRECCION', 'Subdirección'
+        PUBLICO = 'PUBLICO', 'Público / Auditoría'
 
-    ROLES_CHOICES = [
-        (ROL_INTENDENCIA, 'Intendencia'),
-        (ROL_ASESORIA, 'Asesoría Técnica'),
-        (ROL_SECRETARIA, 'Secretaría'),
-    ]
+    # Alias de compatibilidad hacia atrás para vistas/formularios/tests de fases previas
+    ROL_DEV = Rol.DEV
+    ROL_INTENDENCIA = Rol.INTENDENCIA
+    ROL_ASESORIA = Rol.ASESORIA
+    ROL_SECRETARIA = Rol.SECRETARIA
+    ROL_DIRECCION = Rol.DIRECCION
+    ROL_SUBDIRECCION = Rol.SUBDIRECCION
+    ROL_PUBLICO = Rol.PUBLICO
+    ROLES_CHOICES = Rol.choices
 
     user = models.OneToOneField(
         User,
@@ -76,8 +124,8 @@ class PerfilUsuario(models.Model):
     )
     rol = models.CharField(
         max_length=20,
-        choices=ROLES_CHOICES,
-        default=ROL_SECRETARIA,
+        choices=Rol.choices,
+        default=Rol.SECRETARIA,
         verbose_name="Rol Operativo"
     )
     area = models.ForeignKey(
@@ -86,7 +134,15 @@ class PerfilUsuario(models.Model):
         null=True,
         blank=True,
         related_name="usuarios",
-        verbose_name="Área Asignada"
+        verbose_name="Área Asignada (Legacy)"
+    )
+    secretaria = models.ForeignKey(
+        Area,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="perfiles_secretaria",
+        verbose_name="Secretaría Asignada"
     )
     direccion = models.ForeignKey(
         Direccion,
@@ -97,14 +153,423 @@ class PerfilUsuario(models.Model):
         verbose_name="Dirección Asignada"
     )
     telefono = models.CharField(max_length=50, blank=True, verbose_name="Teléfono de Contacto")
+    activo = models.BooleanField(default=True, verbose_name="Usuario Activo")
 
     class Meta:
         verbose_name = "Perfil de Usuario"
         verbose_name_plural = "Perfiles de Usuario"
 
+    @property
+    def es_dev(self) -> bool:
+        """DEV se detecta automáticamente por user.is_superuser (no requiere perfil)."""
+        return bool(self.user_id and self.user.is_superuser) or self.rol == self.Rol.DEV
+
+    @classmethod
+    def obtener_rol_efectivo(cls, user) -> str | None:
+        """Devuelve el rol efectivo del usuario, priorizando is_superuser -> DEV."""
+        if not user or not user.is_authenticated:
+            return None
+        if user.is_superuser:
+            return cls.Rol.DEV
+        perfil = getattr(user, 'perfil', None)
+        if perfil and perfil.activo:
+            return perfil.rol
+        return None
+
     def __str__(self):
-        area_str = self.area.codigo if self.area else 'Global'
+        dep = self.secretaria or self.area
+        area_str = dep.codigo if dep else 'Global'
         return f"{self.user.get_full_name() or self.user.username} [{self.get_rol_display()} - {area_str}]"
+
+
+class Eje(models.Model):
+    """
+    Eje estratégico de gestión municipal (nivel superior global que agrupa proyectos de varias secretarías).
+    """
+    class TipoEje(models.TextChoices):
+        GESTION = 'GESTION', 'De Gestión'
+        CAMPANA = 'CAMPANA', 'De Campaña'
+        NUEVO = 'NUEVO', 'Nuevo / Estratégico'
+        OTRO = 'OTRO', 'Otro'
+
+    nombre = models.CharField(max_length=200, unique=True, verbose_name="Nombre del Eje")
+    tipo = models.CharField(
+        max_length=20,
+        choices=TipoEje.choices,
+        default=TipoEje.GESTION,
+        verbose_name="Tipo de Eje"
+    )
+    descripcion = models.TextField(blank=True, verbose_name="Descripción")
+    responsables = models.ManyToManyField(
+        Area,
+        blank=True,
+        related_name="ejes_responsables",
+        verbose_name="Secretarías Responsables"
+    )
+    activo = models.BooleanField(default=True, verbose_name="Activo")
+    creado_en = models.DateTimeField(auto_now_add=True, verbose_name="Creado el")
+    actualizado_en = models.DateTimeField(auto_now=True, verbose_name="Actualizado el")
+
+    class Meta:
+        verbose_name = "Eje Estratégico"
+        verbose_name_plural = "Ejes Estratégicos"
+        ordering = ['nombre']
+
+    def __str__(self):
+        return self.nombre
+
+
+class Proyecto(models.Model):
+    """
+    Proyecto municipal perteneciente a un Eje estratégico y liderado por una Secretaría responsable.
+    Agrupa múltiples Tareas operativas y puede recibir ampliaciones presupuestarias.
+    """
+    class Estado(models.TextChoices):
+        PLANIFICADO = 'PLANIFICADO', 'Planificado'
+        EN_EJECUCION = 'EN_EJECUCION', 'En Ejecución'
+        BLOQUEADO = 'BLOQUEADO', 'Bloqueado'
+        PARA_VALIDAR = 'PARA_VALIDAR', 'Para Validar'
+        FINALIZADO = 'FINALIZADO', 'Finalizado'
+        CANCELADO = 'CANCELADO', 'Cancelado'
+
+    eje = models.ForeignKey(
+        Eje,
+        on_delete=models.PROTECT,
+        related_name="proyectos",
+        verbose_name="Eje Estratégico"
+    )
+    nombre = models.CharField(max_length=255, verbose_name="Nombre del Proyecto")
+    descripcion = models.TextField(blank=True, verbose_name="Descripción")
+    secretaria_responsable = models.ForeignKey(
+        Area,
+        on_delete=models.PROTECT,
+        related_name="proyectos_responsable",
+        verbose_name="Secretaría Responsable"
+    )
+    direcciones_intervinientes = models.ManyToManyField(
+        Direccion,
+        blank=True,
+        related_name="proyectos_intervinientes",
+        verbose_name="Direcciones Intervinientes"
+    )
+    fecha_programada = models.DateField(null=True, blank=True, verbose_name="Fecha Programada")
+    fecha_inicio_real = models.DateField(null=True, blank=True, verbose_name="Fecha de Inicio Real")
+    fecha_fin_real = models.DateField(null=True, blank=True, verbose_name="Fecha de Fin Real")
+    estado = models.CharField(
+        max_length=20,
+        choices=Estado.choices,
+        default=Estado.PLANIFICADO,
+        verbose_name="Estado del Proyecto"
+    )
+    es_prioritario_intendencia = models.BooleanField(
+        default=False,
+        verbose_name="Prioritario para Intendencia",
+        help_text="Si está activo, el cierre requiere validación por Asesoría Técnica o Intendencia"
+    )
+    monto_base = models.DecimalField(
+        max_digits=15,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        blank=True,
+        verbose_name="Monto Presupuestado ($)"
+    )
+    monto_ejecutado_inicial = models.DecimalField(
+        max_digits=15,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        blank=True,
+        verbose_name="Monto Ejecutado Inicial ($)"
+    )
+    monto_pagado_inicial = models.DecimalField(
+        max_digits=15,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        blank=True,
+        verbose_name="Monto Pagado Inicial ($)"
+    )
+    monto_financiamiento_propio = models.DecimalField(
+        max_digits=15,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        blank=True,
+        verbose_name="Financiamiento Propio ($)"
+    )
+    monto_financiamiento_mixto = models.DecimalField(
+        max_digits=15,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        blank=True,
+        verbose_name="Financiamiento Mixto ($)"
+    )
+    monto_financiamiento_provincial = models.DecimalField(
+        max_digits=15,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        blank=True,
+        verbose_name="Financiamiento Provincial ($)"
+    )
+    concepto_financiamiento = models.TextField(
+        blank=True,
+        verbose_name="Concepto (Financiamiento Mixto / Provincial)"
+    )
+    observaciones = models.TextField(blank=True, verbose_name="Observaciones")
+    creado_por = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="proyectos_creados",
+        verbose_name="Creado por"
+    )
+    creado_en = models.DateTimeField(auto_now_add=True, verbose_name="Creado el")
+    actualizado_en = models.DateTimeField(auto_now=True, verbose_name="Actualizado el")
+
+    class Meta:
+        verbose_name = "Proyecto"
+        verbose_name_plural = "Proyectos"
+        ordering = ['-creado_en']
+
+    def __str__(self):
+        return f"{self.nombre} [{self.eje.nombre}]"
+
+    @property
+    def esta_vencida(self) -> bool:
+        """True si fecha_programada < hoy y el proyecto no está finalizado ni cancelado."""
+        if self.fecha_programada and self.estado not in (self.Estado.FINALIZADO, self.Estado.CANCELADO):
+            return self.fecha_programada < date.today()
+        return False
+
+    @property
+    def prioridad_orden(self) -> int:
+        """Orden de prioridad: 0 = vencido y no finalizado, 1 = prioritario manual, 2 = resto."""
+        if self.esta_vencida:
+            return 0
+        if self.es_prioritario_intendencia:
+            return 1
+        return 2
+
+    @cached_property
+    def total_ampliaciones(self) -> Decimal:
+        if not self.pk:
+            return Decimal('0.00')
+        return sum(
+            ((a.monto or Decimal('0.00')) for a in self.ampliaciones.all()),
+            Decimal('0.00')
+        )
+
+    @cached_property
+    def total_reconducciones(self) -> Decimal:
+        if not self.pk:
+            return Decimal('0.00')
+        return sum(
+            ((r.monto_ajuste or Decimal('0.00')) for r in ReconduccionTarea.objects.filter(tarea__proyecto=self)),
+            Decimal('0.00')
+        )
+
+    @cached_property
+    def mca_calculado(self) -> Decimal:
+        """
+        MCA calculado del proyecto:
+        monto_base + total_ampliaciones + total_reconducciones (puede ser negativa).
+        Validado >= 0 en clean().
+        """
+        base = self.monto_base or Decimal('0.00')
+        return base + self.total_ampliaciones + self.total_reconducciones
+
+    @property
+    def total_financiamiento(self) -> Decimal:
+        return (
+            (self.monto_financiamiento_propio or Decimal('0.00'))
+            + (self.monto_financiamiento_mixto or Decimal('0.00'))
+            + (self.monto_financiamiento_provincial or Decimal('0.00'))
+        )
+
+    @property
+    def todas_tareas_finalizadas(self) -> bool:
+        """True si el proyecto tiene al menos una tarea activa y todas están FINALIZADAS."""
+        if not self.pk:
+            return False
+        tareas_activas = self.tareas.filter(archivado=False)
+        if not tareas_activas.exists():
+            return False
+        return not tareas_activas.exclude(estado=Tarea.ESTADO_FINALIZADA).exists()
+
+    @property
+    def fecha_finalizacion_real_calculada(self):
+        """Devuelve fecha_fin_real explícita o la fecha de finalización de la última tarea."""
+        if self.fecha_fin_real:
+            return self.fecha_fin_real
+        if self.todas_tareas_finalizadas:
+            ultima = self.tareas.filter(archivado=False, estado=Tarea.ESTADO_FINALIZADA).order_by('-updated_at').first()
+            if ultima and ultima.updated_at:
+                return ultima.updated_at.date()
+        return None
+
+    @cached_property
+    def total_devengado(self) -> Decimal:
+        if self.pk:
+            suma_tareas = sum(
+                ((t.monto_devengado or Decimal('0.00')) for t in self.tareas.filter(archivado=False)),
+                Decimal('0.00')
+            )
+            if suma_tareas > Decimal('0.00'):
+                return suma_tareas
+        return self.monto_ejecutado_inicial or Decimal('0.00')
+
+    @cached_property
+    def total_pagado(self) -> Decimal:
+        if self.pk:
+            suma_tareas = sum(
+                ((t.monto_pagado or Decimal('0.00')) for t in self.tareas.filter(archivado=False)),
+                Decimal('0.00')
+            )
+            if suma_tareas > Decimal('0.00'):
+                return suma_tareas
+        return self.monto_pagado_inicial or Decimal('0.00')
+
+    @property
+    def porcentaje_avance_financiero(self) -> Decimal:
+        mca = self.mca_calculado
+        if mca <= Decimal('0.00'):
+            return Decimal('0.00')
+        return round((self.total_pagado / mca) * Decimal('100.00'), 2)
+
+    @cached_property
+    def deuda_flotante(self) -> Decimal:
+        """Deuda flotante consolidada del proyecto: total_devengado - total_pagado."""
+        return self.total_devengado - self.total_pagado
+
+    @cached_property
+    def avance_ponderado(self) -> Decimal:
+        """
+        Promedio de avance general de sus tareas activas (excluye archivadas y CANCELADAS)
+        ponderado por el monto de cada tarea. Si todas tienen monto 0, promedio simple.
+        """
+        if not self.pk:
+            return Decimal('0.00')
+        tareas_activas = list(
+            self.tareas.filter(archivado=False).exclude(estado__in=['CANCELADA', 'CANCELADO'])
+        )
+        if not tareas_activas:
+            return Decimal('0.00')
+
+        montos = [t.monto_contractual_actualizado for t in tareas_activas]
+        total_monto = sum(montos, Decimal('0.00'))
+
+        if total_monto > Decimal('0.00'):
+            suma_ponderada = sum(
+                (t.porcentaje_general or Decimal('0.00')) * m
+                for t, m in zip(tareas_activas, montos)
+            )
+            return round(suma_ponderada / total_monto, 2)
+
+        suma_simple = sum(
+            (t.porcentaje_general or Decimal('0.00')) for t in tareas_activas
+        )
+        return round(suma_simple / Decimal(len(tareas_activas)), 2)
+
+    def limpiar_cache_financiero(self):
+        """Invalida las propiedades cacheadas en memoria de esta instancia."""
+        for attr in (
+            'total_ampliaciones', 'total_reconducciones', 'mca_calculado',
+            'total_devengado', 'total_pagado', 'deuda_flotante', 'avance_ponderado'
+        ):
+            self.__dict__.pop(attr, None)
+
+    def clean(self):
+        super().clean()
+        from .utils import validar_regla_contable
+
+        self.limpiar_cache_financiero()
+        for campo_monto, etiqueta in (
+            ('monto_base', 'monto presupuestado'),
+            ('monto_ejecutado_inicial', 'monto ejecutado inicial'),
+            ('monto_pagado_inicial', 'monto pagado inicial'),
+            ('monto_financiamiento_propio', 'financiamiento propio'),
+            ('monto_financiamiento_mixto', 'financiamiento mixto'),
+            ('monto_financiamiento_provincial', 'financiamiento provincial'),
+        ):
+            val = getattr(self, campo_monto) or Decimal('0.00')
+            if val < Decimal('0.00'):
+                raise ValidationError({campo_monto: f'El {etiqueta} del proyecto no puede ser negativo.'})
+
+        if (
+            (self.monto_financiamiento_mixto or Decimal('0.00')) > Decimal('0.00')
+            or (self.monto_financiamiento_provincial or Decimal('0.00')) > Decimal('0.00')
+        ) and not (self.concepto_financiamiento or '').strip():
+            raise ValidationError({
+                'concepto_financiamiento': 'Debe especificar el concepto cuando el financiamiento incluye aporte Mixto o Provincial.'
+            })
+
+        mca = self.mca_calculado
+        if mca < Decimal('0.00'):
+            raise ValidationError(
+                f"El MCA calculado del proyecto (${mca:,.2f}) no puede ser negativo."
+            )
+
+        try:
+            validar_regla_contable(
+                self.monto_pagado_inicial or Decimal('0.00'),
+                self.monto_ejecutado_inicial or Decimal('0.00'),
+                mca,
+                entidad="proyecto"
+            )
+        except ValidationError as exc:
+            if hasattr(exc, 'message_dict'):
+                mapped = {}
+                for k, v in exc.message_dict.items():
+                    if k == 'monto_pagado':
+                        mapped['monto_pagado_inicial'] = v
+                    elif k == 'monto_devengado':
+                        mapped['monto_ejecutado_inicial'] = v
+                    else:
+                        mapped[k] = v
+                raise ValidationError(mapped)
+            raise
+
+        if self.pk:
+            try:
+                validar_regla_contable(self.total_pagado, self.total_devengado, mca, entidad="proyecto")
+            except ValidationError as exc:
+                if hasattr(exc, 'message_dict'):
+                    raise ValidationError([msg for msgs in exc.message_dict.values() for msg in msgs])
+                raise
+
+
+class AmpliacionProyecto(models.Model):
+    """
+    Ampliación presupuestaria asociada a un Proyecto. Impacta el MCA del proyecto.
+    """
+    proyecto = models.ForeignKey(
+        Proyecto,
+        on_delete=models.CASCADE,
+        related_name="ampliaciones",
+        verbose_name="Proyecto"
+    )
+    descripcion = models.TextField(verbose_name="Descripción de la Ampliación")
+    monto = models.DecimalField(
+        max_digits=15,
+        decimal_places=2,
+        verbose_name="Monto de Ampliación ($)"
+    )
+    fecha = models.DateField(default=date.today, verbose_name="Fecha")
+    creado_por = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="ampliaciones_creadas",
+        verbose_name="Creado por"
+    )
+    creado_en = models.DateTimeField(auto_now_add=True, verbose_name="Creado el")
+
+    class Meta:
+        verbose_name = "Ampliación de Proyecto"
+        verbose_name_plural = "Ampliaciones de Proyectos"
+        ordering = ['-fecha', '-creado_en']
+
+    def __str__(self):
+        return f"Ampliación ${self.monto:,.2f} - {self.proyecto.nombre}"
 
 
 class Barrio(models.Model):
@@ -183,6 +648,12 @@ class Tarea(models.Model):
     ]
 
     # 1. Datos Generales
+    proyecto = models.ForeignKey(
+        Proyecto,
+        on_delete=models.PROTECT,
+        related_name="tareas",
+        verbose_name="Proyecto"
+    )
     titulo = models.CharField(max_length=255, verbose_name="Título de la Tarea / Proyecto")
     descripcion = models.TextField(blank=True, verbose_name="Descripción Detallada")
     area_principal = models.ForeignKey(
@@ -223,12 +694,23 @@ class Tarea(models.Model):
         help_text="Marcador exclusivo de Intendencia / Asesoría Técnica"
     )
 
-    # 2. Articulación Interáreas
+    # 2. Articulación Interáreas y Tareas Colaborativas (es_otra)
+    es_otra = models.BooleanField(
+        default=False,
+        verbose_name="Tarea en Segundo Plano / Invitación (es_otra)",
+        help_text="Habilita que Secretarías o Direcciones invitadas colaboren aunque no sean dueñas del proyecto"
+    )
     areas_intervinientes = models.ManyToManyField(
         Area,
         blank=True,
         related_name="tareas_intervinientes",
         verbose_name="Áreas Intervinientes / Secundarias"
+    )
+    direcciones_invitadas = models.ManyToManyField(
+        Direccion,
+        blank=True,
+        related_name="tareas_invitadas",
+        verbose_name="Direcciones Invitadas (aplica si es_otra=True)"
     )
 
     # 3. Planificación y Avances
@@ -389,11 +871,18 @@ class Tarea(models.Model):
     # ==========================================
     @property
     def monto_contractual_actualizado(self) -> Decimal:
-        """MCA = Adjudicado + Redeterminaciones + Ampliaciones"""
+        """MCA = max(0, Adjudicado + Redeterminaciones + Ampliaciones + sum(Reconducciones))"""
         adjudicado = self.monto_adjudicado or Decimal('0.00')
         redet = self.redeterminaciones or Decimal('0.00')
         ampl = self.ampliaciones or Decimal('0.00')
-        return adjudicado + redet + ampl
+        total_rec = Decimal('0.00')
+        if self.pk:
+            total_rec = sum(
+                ((r.monto_ajuste or Decimal('0.00')) for r in self.reconducciones.all()),
+                Decimal('0.00'),
+            )
+        mca = adjudicado + redet + ampl + total_rec
+        return mca if mca > Decimal('0.00') else Decimal('0.00')
 
     @property
     def devengado_pendiente_pago(self) -> Decimal:
@@ -447,6 +936,21 @@ class Tarea(models.Model):
         return False
 
     @property
+    def prioridad_orden(self) -> int:
+        """
+        Prioridad de ordenamiento en listados:
+        0 = vencida y no finalizada
+        1 = prioridad manual (prioritario_intendencia en tarea o proyecto)
+        2 = resto
+        """
+        if self.esta_vencida:
+            return 0
+        es_prio_proyecto = bool(self.proyecto_id and self.proyecto.es_prioritario_intendencia)
+        if self.prioritario_intendencia or es_prio_proyecto:
+            return 1
+        return 2
+
+    @property
     def dias_para_vencer(self) -> int | None:
         """Días restantes para la fecha límite (negativo si está vencida)."""
         if self.fecha_limite:
@@ -466,21 +970,12 @@ class Tarea(models.Model):
                 'observaciones': 'Es obligatorio documentar la justificación o impedimento en el campo "Observaciones" cuando la tarea está Bloqueada.'
             })
 
-        # 2. Restricción financiera: Pagado <= Devengado
+        # 2. Restricción financiera blindada: Pagado <= Devengado <= MCA
+        from .utils import validar_regla_contable
         pagado = self.monto_pagado or Decimal('0.00')
         devengado = self.monto_devengado or Decimal('0.00')
         mca = self.monto_contractual_actualizado
-
-        if pagado > devengado:
-            raise ValidationError({
-                'monto_pagado': f'El Monto Pagado (${pagado:,.2f}) no puede superar al Monto Devengado (${devengado:,.2f}).'
-            })
-
-        # 3. Restricción financiera: Devengado <= MCA (si MCA > 0)
-        if mca > Decimal('0.00') and devengado > mca:
-            raise ValidationError({
-                'monto_devengado': f'El Monto Devengado (${devengado:,.2f}) no puede superar al Monto Contractual Actualizado (${mca:,.2f}).'
-            })
+        validar_regla_contable(pagado, devengado, mca, entidad="tarea")
 
     def save(self, *args, **kwargs):
         # Actualizar automáticamente el porcentaje financiero antes de persistir
@@ -503,6 +998,44 @@ class Tarea(models.Model):
 
         self.clean()
         super().save(*args, **kwargs)
+
+
+class ReconduccionTarea(models.Model):
+    """
+    Reconducción presupuestaria o de alcance sobre una Tarea.
+    Impacta el MCA del proyecto y el seguimiento de avance.
+    """
+    tarea = models.ForeignKey(
+        Tarea,
+        on_delete=models.CASCADE,
+        related_name="reconducciones",
+        verbose_name="Tarea"
+    )
+    motivo = models.TextField(verbose_name="Motivo de Reconducción")
+    monto_ajuste = models.DecimalField(
+        max_digits=15,
+        decimal_places=2,
+        verbose_name="Monto de Ajuste ($)",
+        help_text="Puede ser negativo o positivo según la reconducción"
+    )
+    fecha = models.DateField(default=date.today, verbose_name="Fecha")
+    creado_por = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="reconducciones_creadas",
+        verbose_name="Creado por"
+    )
+    creado_en = models.DateTimeField(auto_now_add=True, verbose_name="Creado el")
+
+    class Meta:
+        verbose_name = "Reconducción de Tarea"
+        verbose_name_plural = "Reconducciones de Tareas"
+        ordering = ['-fecha', '-creado_en']
+
+    def __str__(self):
+        return f"Reconducción ${self.monto_ajuste:,.2f} - {self.tarea.titulo}"
 
 
 def ruta_archivo_seguimiento(instance, filename):
@@ -666,9 +1199,36 @@ class AuditLog(models.Model):
         (ACCION_RECHAZO, 'Rechazo de Validación'),
     ]
 
+    ENTIDAD_TAREA = 'tarea'
+    ENTIDAD_PROYECTO = 'proyecto'
+    ENTIDAD_AMPLIACION = 'ampliacion'
+    ENTIDAD_RECONDUCCION = 'reconduccion'
+    ENTIDAD_EVENTO = 'evento'
+
+    ENTIDADES_CHOICES = [
+        (ENTIDAD_TAREA, 'Tarea'),
+        (ENTIDAD_PROYECTO, 'Proyecto'),
+        (ENTIDAD_AMPLIACION, 'Ampliación de Proyecto'),
+        (ENTIDAD_RECONDUCCION, 'Reconducción de Tarea'),
+        (ENTIDAD_EVENTO, 'Evento de Agenda'),
+    ]
+
+    entidad = models.CharField(
+        max_length=20,
+        choices=ENTIDADES_CHOICES,
+        default=ENTIDAD_TAREA,
+        verbose_name="Entidad Auditada"
+    )
+    entidad_id = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        verbose_name="ID de Entidad"
+    )
     tarea = models.ForeignKey(
         Tarea,
         on_delete=models.CASCADE,
+        null=True,
+        blank=True,
         related_name="auditorias",
         verbose_name="Tarea Afectada"
     )
@@ -691,6 +1251,142 @@ class AuditLog(models.Model):
         verbose_name_plural = "Registros de Auditoría"
         ordering = ['-timestamp']
 
+    def save(self, *args, **kwargs):
+        if self.tarea_id and not self.entidad_id:
+            self.entidad = self.ENTIDAD_TAREA
+            self.entidad_id = self.tarea_id
+        super().save(*args, **kwargs)
+
     def __str__(self):
         usuario_str = self.usuario.username if self.usuario else "Sistema"
-        return f"[{self.timestamp:%d/%m/%Y %H:%M:%S}] {usuario_str} - {self.get_accion_display()} en #{self.tarea_id}"
+        ref_id = self.entidad_id or self.tarea_id or '-'
+        return f"[{self.timestamp:%d/%m/%Y %H:%M:%S}] {usuario_str} - {self.get_accion_display()} en {self.entidad} #{ref_id}"
+
+
+class EventoAgenda(models.Model):
+    """
+    Evento institucional en la Agenda de Gestión Municipal, vinculado a un Proyecto.
+    Administrado exclusivamente por Asesoría Técnica y DEV.
+    """
+    class Estado(models.TextChoices):
+        PROGRAMADO = 'PROGRAMADO', 'Programado'
+        REALIZADO = 'REALIZADO', 'Realizado'
+        CANCELADO = 'CANCELADO', 'Cancelado'
+        REPROGRAMADO = 'REPROGRAMADO', 'Reprogramado'
+
+    proyecto = models.ForeignKey(
+        Proyecto,
+        on_delete=models.CASCADE,
+        related_name="eventos_agenda",
+        verbose_name="Proyecto Vinculado"
+    )
+    titulo = models.CharField(max_length=255, verbose_name="Título del Evento")
+    descripcion = models.TextField(blank=True, verbose_name="Descripción / Temario")
+    fecha_inicio = models.DateTimeField(verbose_name="Fecha y Hora de Inicio")
+    fecha_fin = models.DateTimeField(verbose_name="Fecha y Hora de Fin")
+    ubicacion = models.CharField(max_length=255, blank=True, verbose_name="Ubicación / Lugar")
+    estado = models.CharField(
+        max_length=20,
+        choices=Estado.choices,
+        default=Estado.PROGRAMADO,
+        verbose_name="Estado"
+    )
+    requiere_intendente = models.BooleanField(
+        default=False,
+        verbose_name="Requiere presencia del Intendente"
+    )
+    requiere_secretarios = models.ManyToManyField(
+        User,
+        blank=True,
+        related_name="eventos_secretarios",
+        verbose_name="Secretarios Requeridos"
+    )
+    requiere_directores = models.ManyToManyField(
+        User,
+        blank=True,
+        related_name="eventos_directores",
+        verbose_name="Directores Requeridos"
+    )
+    creado_por = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="eventos_creados",
+        verbose_name="Creado por"
+    )
+    creado_en = models.DateTimeField(auto_now_add=True, verbose_name="Creado el")
+    actualizado_en = models.DateTimeField(auto_now=True, verbose_name="Actualizado el")
+
+    class Meta:
+        verbose_name = "Evento de Agenda"
+        verbose_name_plural = "Eventos de Agenda"
+        ordering = ['fecha_inicio']
+
+    def clean(self):
+        super().clean()
+        if self.fecha_inicio and self.fecha_fin and self.fecha_fin <= self.fecha_inicio:
+            raise ValidationError({
+                'fecha_fin': 'La fecha y hora de fin debe ser posterior a la fecha y hora de inicio.'
+            })
+
+    @property
+    def participantes(self):
+        """
+        Consolida todos los participantes requeridos (Intendente + Secretarios + Directores).
+        """
+        lista = []
+        if self.requiere_intendente:
+            lista.append({'tipo': 'INTENDENTE', 'nombre': 'Intendente Municipal'})
+        if self.pk:
+            for u in self.requiere_secretarios.all():
+                lista.append({'tipo': 'SECRETARIA', 'id': u.pk, 'nombre': u.get_full_name() or u.username})
+            for u in self.requiere_directores.all():
+                lista.append({'tipo': 'DIRECCION', 'id': u.pk, 'nombre': u.get_full_name() or u.username})
+        return lista
+
+    def __str__(self):
+        return f"{self.titulo} ({self.fecha_inicio:%d/%m/%Y %H:%M})"
+
+
+class Notificacion(models.Model):
+    """
+    Notificación dirigida a un usuario específico del sistema
+    (Intendente, Asesoría, Secretaría, Dirección, Subdirección).
+    """
+    class Tipo(models.TextChoices):
+        PROYECTO_PLANIFICADO = 'PROYECTO_PLANIFICADO', 'Proyecto Planificado'
+        TAREA_PENDIENTE = 'TAREA_PENDIENTE', 'Tarea Asignada / Pendiente'
+        PARA_VALIDAR = 'PARA_VALIDAR', 'Solicitud de Validación'
+        VALIDACION_APROBADA = 'VALIDACION_APROBADA', 'Validación Aprobada'
+        VALIDACION_RECHAZADA = 'VALIDACION_RECHAZADA', 'Validación Rechazada'
+        SEGUIMIENTO = 'SEGUIMIENTO', 'Actualización / Requerimiento'
+        AGENDA = 'AGENDA', 'Convocatoria de Agenda'
+
+    usuario = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name="notificaciones",
+        verbose_name="Receptor"
+    )
+    tipo = models.CharField(
+        max_length=30,
+        choices=Tipo.choices,
+        default=Tipo.SEGUIMIENTO,
+        verbose_name="Tipo"
+    )
+    titulo = models.CharField(max_length=200, verbose_name="Título")
+    mensaje = models.TextField(verbose_name="Detalle")
+    url_destino = models.CharField(max_length=255, blank=True, verbose_name="Enlace de destino")
+    leida = models.BooleanField(default=False, verbose_name="Leída")
+    creada_en = models.DateTimeField(auto_now_add=True, verbose_name="Fecha y hora")
+
+    class Meta:
+        verbose_name = "Notificación"
+        verbose_name_plural = "Notificaciones"
+        ordering = ['leida', '-creada_en']
+
+    def __str__(self):
+        estado = "Leída" if self.leida else "Nueva"
+        return f"[{estado}] {self.usuario.username}: {self.titulo}"
+

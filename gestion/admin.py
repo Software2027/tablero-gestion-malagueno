@@ -1,20 +1,87 @@
+from django import forms
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.models import User
 from django.utils.html import format_html
+from django.utils.safestring import mark_safe
 from .models import (
-    Area, Direccion, PerfilUsuario, Barrio, Tarea,
-    ComentarioActualizacion, ArchivoAdjunto, AuditLog
+    Area, Direccion, PerfilUsuario, Eje, Proyecto,
+    AmpliacionProyecto, ReconduccionTarea, EventoAgenda, Barrio, Tarea,
+    ComentarioActualizacion, ArchivoAdjunto, AuditLog, Notificacion
 )
+
+
+class PerfilUsuarioAdminForm(forms.ModelForm):
+    """Formulario de Admin con soporte para cascada Secretaría -> Dirección -> Subdirección."""
+    subdireccion = forms.ModelChoiceField(
+        queryset=Direccion.objects.filter(activo=True, padre__isnull=False),
+        required=False,
+        label="Subdirección",
+        help_text="Opcional: seleccione una Subdirección dependiente de la Dirección elegida."
+    )
+
+    class Meta:
+        model = PerfilUsuario
+        fields = ('user', 'rol', 'secretaria', 'direccion', 'subdireccion', 'telefono', 'activo')
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['secretaria'].queryset = Area.objects.filter(activo=True).order_by('nombre')
+        self.fields['direccion'].queryset = Direccion.objects.filter(activo=True).order_by('orden', 'nombre')
+        self.fields['subdireccion'].queryset = Direccion.objects.filter(
+            activo=True, padre__isnull=False
+        ).order_by('orden', 'nombre')
+
+        inst = getattr(self, 'instance', None)
+        if inst and inst.pk:
+            if not inst.secretaria_id and inst.area_id:
+                self.initial['secretaria'] = inst.area_id
+            if inst.direccion_id and inst.direccion.padre_id:
+                self.initial['direccion'] = inst.direccion.padre_id
+                self.initial['subdireccion'] = inst.direccion_id
+                if not self.initial.get('secretaria') and not inst.secretaria_id:
+                    self.initial['secretaria'] = inst.direccion.area_id
+
+    def clean(self):
+        cleaned = super().clean()
+        rol = cleaned.get('rol')
+        sec = cleaned.get('secretaria')
+        dir_sel = cleaned.get('direccion')
+        subdir_sel = cleaned.get('subdireccion')
+
+        if subdir_sel:
+            if dir_sel and subdir_sel.padre_id != dir_sel.pk:
+                self.add_error('subdireccion', "La Subdirección seleccionada no pertenece a la Dirección elegida.")
+            if sec and subdir_sel.area_id != sec.pk:
+                self.add_error('subdireccion', "La Subdirección seleccionada no pertenece a la Secretaría elegida.")
+            cleaned['direccion'] = subdir_sel
+        elif dir_sel:
+            if sec and dir_sel.area_id != sec.pk:
+                self.add_error('direccion', "La Dirección seleccionada no pertenece a la Secretaría elegida.")
+
+        if rol == PerfilUsuario.Rol.SUBDIRECCION:
+            dep_final = cleaned.get('direccion')
+            if not dep_final or not dep_final.padre_id:
+                self.add_error('subdireccion', "Para el rol Subdirección debés seleccionar una Subdirección.")
+
+        return cleaned
+
+    def save(self, commit=True):
+        instance = super().save(commit=False)
+        instance.area = instance.secretaria
+        if commit:
+            instance.save()
+        return instance
 
 
 class PerfilUsuarioInline(admin.StackedInline):
     model = PerfilUsuario
+    form = PerfilUsuarioAdminForm
     can_delete = False
     verbose_name = "Perfil y Rol Municipal"
     verbose_name_plural = "Perfil y Rol Municipal"
     fk_name = 'user'
-    fields = ('rol', 'area', 'direccion', 'telefono')
+    fields = ('rol', 'secretaria', 'direccion', 'subdireccion', 'telefono', 'activo')
 
     def get_extra(self, request, obj=None):
         if obj:
@@ -38,17 +105,28 @@ class CustomUserAdmin(BaseUserAdmin):
     list_filter = ('perfil__rol', 'perfil__area', 'is_staff', 'is_superuser', 'is_active')
     search_fields = ('username', 'first_name', 'last_name', 'email')
 
+    class Media:
+        js = ('js/admin/perfil_cascada.js',)
+
     def get_nombre_completo(self, obj):
         return obj.get_full_name() or obj.username
     get_nombre_completo.short_description = "Nombre y Apellido"
 
     def get_rol_badge(self, obj):
+        if obj.is_superuser:
+            return mark_safe(
+                '<span style="background:#0f172a; color:#fff; padding:3px 9px; border-radius:12px; font-weight:700; font-size:11px; text-transform:uppercase;">DEV (Superuser)</span>'
+            )
         try:
             if hasattr(obj, 'perfil') and obj.perfil:
                 colores = {
+                    'DEV': '#0f172a',
                     'INTENDENCIA': '#0C3613',
                     'ASESORIA': '#246da8',
                     'SECRETARIA': '#338c33',
+                    'DIRECCION': '#0284c7',
+                    'SUBDIRECCION': '#0ea5e9',
+                    'PUBLICO': '#64748b',
                 }
                 color = colores.get(obj.perfil.rol, '#64748b')
                 return format_html(
@@ -58,17 +136,19 @@ class CustomUserAdmin(BaseUserAdmin):
                 )
         except Exception:
             pass
-        return format_html('<span style="color:#94a3b8; font-style:italic;">Sin perfil</span>')
+        return mark_safe('<span style="color:#94a3b8; font-style:italic;">Sin perfil</span>')
     get_rol_badge.short_description = "Rol Municipal"
 
     def get_area(self, obj):
         try:
-            if hasattr(obj, 'perfil') and obj.perfil and obj.perfil.area:
-                return obj.perfil.area.nombre
+            if hasattr(obj, 'perfil') and obj.perfil:
+                dep = obj.perfil.secretaria or obj.perfil.area
+                if dep:
+                    return dep.nombre
         except Exception:
             pass
         return "—"
-    get_area.short_description = "Área Asignada"
+    get_area.short_description = "Secretaría / Área"
 
 
 class DireccionInline(admin.TabularInline):
@@ -95,24 +175,33 @@ class AreaAdmin(admin.ModelAdmin):
 
 @admin.register(Direccion)
 class DireccionAdmin(admin.ModelAdmin):
-    list_display = ('nombre', 'area', 'responsable_nombre', 'activo')
-    list_filter = ('area', 'activo')
-    search_fields = ('nombre', 'responsable_nombre', 'area__nombre')
+    list_display = ('nombre', 'tipo', 'padre', 'area', 'orden', 'responsable_nombre', 'activo')
+    list_filter = ('tipo', 'area', 'activo')
+    search_fields = ('nombre', 'responsable_nombre', 'area__nombre', 'padre__nombre')
 
 
 @admin.register(PerfilUsuario)
 class PerfilUsuarioAdmin(admin.ModelAdmin):
-    list_display = ('user', 'rol_badge', 'rol', 'area', 'direccion', 'telefono')
-    list_editable = ('rol', 'area')
-    list_filter = ('rol', 'area')
+    form = PerfilUsuarioAdminForm
+    fields = ('user', 'rol', 'secretaria', 'direccion', 'subdireccion', 'telefono', 'activo')
+    list_display = ('user', 'rol_badge', 'rol', 'secretaria', 'area', 'direccion', 'activo', 'telefono')
+    list_editable = ('rol', 'area', 'secretaria', 'activo')
+    list_filter = ('rol', 'activo', 'secretaria', 'area')
     search_fields = ('user__username', 'user__first_name', 'user__last_name', 'user__email', 'telefono')
     raw_id_fields = ('user',)
 
+    class Media:
+        js = ('js/admin/perfil_cascada.js',)
+
     def rol_badge(self, obj):
         colores = {
+            'DEV': '#0f172a',
             'INTENDENCIA': '#0C3613',
             'ASESORIA': '#246da8',
             'SECRETARIA': '#338c33',
+            'DIRECCION': '#0284c7',
+            'SUBDIRECCION': '#0ea5e9',
+            'PUBLICO': '#64748b',
         }
         color = colores.get(obj.rol, '#64748b')
         return format_html(
@@ -121,6 +210,48 @@ class PerfilUsuarioAdmin(admin.ModelAdmin):
             obj.get_rol_display()
         )
     rol_badge.short_description = "Estado Rol"
+
+
+@admin.register(Eje)
+class EjeAdmin(admin.ModelAdmin):
+    list_display = ('nombre', 'activo', 'creado_en', 'actualizado_en')
+    list_filter = ('activo',)
+    search_fields = ('nombre', 'descripcion')
+
+
+class AmpliacionProyectoInline(admin.TabularInline):
+    model = AmpliacionProyecto
+    extra = 0
+    fields = ('descripcion', 'monto', 'fecha', 'creado_por')
+
+
+@admin.register(Proyecto)
+class ProyectoAdmin(admin.ModelAdmin):
+    list_display = (
+        'id', 'nombre', 'eje', 'secretaria_responsable',
+        'estado', 'es_prioritario_intendencia', 'fecha_programada', 'monto_base'
+    )
+    list_filter = ('estado', 'es_prioritario_intendencia', 'eje', 'secretaria_responsable')
+    search_fields = ('nombre', 'descripcion', 'eje__nombre', 'secretaria_responsable__nombre')
+    filter_horizontal = ('direcciones_intervinientes',)
+    readonly_fields = ('creado_en', 'actualizado_en')
+    inlines = [AmpliacionProyectoInline]
+
+
+@admin.register(AmpliacionProyecto)
+class AmpliacionProyectoAdmin(admin.ModelAdmin):
+    list_display = ('id', 'proyecto', 'monto', 'fecha', 'creado_por', 'creado_en')
+    list_filter = ('fecha', 'proyecto__eje')
+    search_fields = ('proyecto__nombre', 'descripcion', 'creado_por__username')
+    readonly_fields = ('creado_en',)
+
+
+@admin.register(ReconduccionTarea)
+class ReconduccionTareaAdmin(admin.ModelAdmin):
+    list_display = ('id', 'tarea', 'monto_ajuste', 'fecha', 'creado_por', 'creado_en')
+    list_filter = ('fecha',)
+    search_fields = ('tarea__titulo', 'motivo', 'creado_por__username')
+    readonly_fields = ('creado_en',)
 
 
 @admin.register(Barrio)
@@ -144,25 +275,26 @@ class ArchivoInline(admin.TabularInline):
 @admin.register(Tarea)
 class TareaAdmin(admin.ModelAdmin):
     list_display = (
-        'id', 'titulo', 'area_principal', 'estado_badge',
+        'id', 'titulo', 'proyecto', 'area_principal', 'es_otra', 'estado_badge',
         'prioridad_badge', 'prioritario_intendencia_icon',
         'fecha_limite', 'avance_general_progreso', 'archivado'
     )
     list_filter = (
-        'estado', 'prioridad', 'prioritario_intendencia',
-        'area_principal', 'archivado', 'barrio_principal'
+        'estado', 'prioridad', 'prioritario_intendencia', 'es_otra',
+        'area_principal', 'proyecto', 'archivado', 'barrio_principal'
     )
-    search_fields = ('titulo', 'descripcion', 'responsable_operativo')
+    search_fields = ('titulo', 'descripcion', 'responsable_operativo', 'proyecto__nombre')
     inlines = [ComentarioInline, ArchivoInline]
-    filter_horizontal = ('areas_intervinientes', 'barrios_adicionales')
+    filter_horizontal = ('areas_intervinientes', 'direcciones_invitadas', 'barrios_adicionales')
     readonly_fields = ('created_at', 'updated_at')
 
     fieldsets = (
         ('1. Identificación y Responsables', {
             'fields': (
-                'titulo', 'descripcion', 'area_principal', 'direccion',
+                'proyecto', 'titulo', 'descripcion', 'area_principal', 'direccion',
                 'responsable_operativo', 'tipo_intervencion', 'prioridad',
-                'prioritario_intendencia', 'areas_intervinientes'
+                'prioritario_intendencia', 'es_otra',
+                'areas_intervinientes', 'direcciones_invitadas'
             )
         }),
         ('2. Planificación y Avances', {
@@ -222,8 +354,8 @@ class TareaAdmin(admin.ModelAdmin):
 
     def prioritario_intendencia_icon(self, obj):
         if obj.prioritario_intendencia:
-            return format_html('<span style="color:#338c33; font-size:14px; font-weight:bold;">★ SÍ</span>')
-        return format_html('<span style="color:#94a3b8;">—</span>')
+            return mark_safe('<span style="color:#338c33; font-size:13px; font-weight:bold;">SÍ (Prioritario)</span>')
+        return mark_safe('<span style="color:#94a3b8;">—</span>')
     prioritario_intendencia_icon.short_description = "Intendencia"
 
     def avance_general_progreso(self, obj):
@@ -257,13 +389,30 @@ class ArchivoAdjuntoAdmin(admin.ModelAdmin):
 
 @admin.register(AuditLog)
 class AuditLogAdmin(admin.ModelAdmin):
-    list_display = ('timestamp', 'usuario', 'accion', 'tarea', 'campo_modificado')
-    list_filter = ('accion', 'timestamp')
+    list_display = ('timestamp', 'usuario', 'entidad', 'entidad_id', 'accion', 'tarea', 'campo_modificado')
+    list_filter = ('entidad', 'accion', 'timestamp')
     search_fields = ('tarea__titulo', 'usuario__username', 'campo_modificado', 'valor_anterior', 'valor_nuevo')
-    readonly_fields = ('timestamp', 'usuario', 'accion', 'tarea', 'campo_modificado', 'valor_anterior', 'valor_nuevo')
+    readonly_fields = ('timestamp', 'usuario', 'entidad', 'entidad_id', 'accion', 'tarea', 'campo_modificado', 'valor_anterior', 'valor_nuevo')
 
     def has_add_permission(self, request):
         return False
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+
+@admin.register(EventoAgenda)
+class EventoAgendaAdmin(admin.ModelAdmin):
+    list_display = ('id', 'titulo', 'proyecto', 'fecha_inicio', 'fecha_fin', 'estado', 'requiere_intendente')
+    list_filter = ('estado', 'requiere_intendente', 'fecha_inicio')
+    search_fields = ('titulo', 'descripcion', 'ubicacion', 'proyecto__nombre')
+    filter_horizontal = ('requiere_secretarios', 'requiere_directores')
+    readonly_fields = ('creado_en', 'actualizado_en')
+
+
+@admin.register(Notificacion)
+class NotificacionAdmin(admin.ModelAdmin):
+    list_display = ('id', 'usuario', 'tipo', 'titulo', 'leida', 'creada_en')
+    list_filter = ('tipo', 'leida', 'creada_en')
+    search_fields = ('usuario__username', 'titulo', 'mensaje')
+    readonly_fields = ('creada_en',)

@@ -1,0 +1,135 @@
+tablero_gestion/
+├── .gitignore
+├── manage.py
+├── requirements.txt
+├── core/
+    ├── __init__.py
+    ├── asgi.py
+    ├── settings.py
+    ├── settings_test.py
+    ├── urls.py
+    ├── wsgi.py
+├── docs/
+    ├── 00 - Tablero General (Home).md
+    ├── 01 - Arquitectura y Tecnologías.md
+    ├── 02 - Modelo de Datos y Entidades.md
+    ├── 03 - Jerarquía Organizativa y Permisos.md
+    ├── 04 - Flujo de Trabajo y Ciclo de Vida de Tareas.md
+    ├── 05 - Reglas de Negocio y Fórmulas.md
+    ├── 06 - Especificaciones de Interfaz y UX-UI.md
+    ├── 07 - Plan de Implementación por Fases.md
+    ├── 08 - Actualizacion UI Identidad Malagueno v26.md
+    ├── 09 - Registro de Pruebas y Modificaciones.md
+    ├── 10 - Guia de Matriz Economica y Montos.md
+    ├── 11 - Manual Integral de Operacion y Roles del Sistema.html
+    ├── 11 - Manual Integral de Operacion y Roles del Sistema.md
+├── gestion/
+    ├── __init__.py
+    ├── admin.py
+    ├── apps.py
+    ├── forms.py
+    ├── models.py
+    ├── signals.py
+    ├── urls.py
+    ├── utils.py
+    ├── views.py
+    ├── views_agenda.py
+    ├── views_estadisticas.py
+    ├── views_proyectos.py
+    ├── management/
+        ├── __init__.py
+        ├── commands/
+            ├── __init__.py
+            ├── migrar_tareas_a_proyecto.py
+            ├── seed_datos_iniciales.py
+            ├── vaciar_datos.py
+    ├── migrations/
+        ├── 0001_initial.py
+        ├── 0002_comentarioactualizacion_quien_comenta_and_more.py
+        ├── 0003_alter_direccion_options_direccion_orden.py
+        ├── 0004_barrio_tipo_urbanizacion.py
+        ├── 0005_tarea_personas_directas_tarea_personas_indirectas_and_more.py
+        ├── 0006_alter_tarea_cantidad_beneficiarios_input_and_more.py
+        ├── 0007_alter_tarea_ampliaciones_and_more.py
+        ├── 0008_eje_auditlog_entidad_auditlog_entidad_id_and_more.py
+        ├── 0009_alter_tarea_proyecto.py
+        ├── 0010_alter_auditlog_entidad_eventoagenda.py
+        ├── __init__.py
+    ├── templates/
+        ├── gestion/
+            ├── agenda/
+                ├── agenda_calendar.html
+                ├── agenda_lista.html
+                ├── evento_agenda_modal.html
+            ├── areas/
+                ├── area_detalle.html
+                ├── areas_lista.html
+            ├── auth/
+                ├── login.html
+            ├── ejes/
+                ├── eje_detalle.html
+                ├── eje_form.html
+                ├── ejes_lista.html
+            ├── estadisticas/
+                ├── estadisticas_dashboard.html
+                ├── estadisticas_pdf.html
+            ├── panel/
+                ├── panel_ejecutivo.html
+            ├── proyectos/
+                ├── ampliacion_modal.html
+                ├── proyecto_detalle.html
+                ├── proyecto_form_modal.html
+                ├── proyectos_lista.html
+            ├── reportes/
+                ├── reportes.html
+                ├── reportes_pdf.html
+            ├── respaldo/
+                ├── datos_respaldo.html
+            ├── tareas/
+                ├── reconduccion_modal.html
+                ├── seguimiento_modal.html
+                ├── tarea_form.html
+                ├── tarea_form_modal.html
+                ├── tarea_validar_modal.html
+                ├── tareas_lista.html
+    ├── tests/
+        ├── __init__.py
+        ├── test_agenda.py
+        ├── test_auditlog.py
+        ├── test_core.py
+        ├── test_estadisticas.py
+        ├── test_financiero.py
+        ├── test_permisos.py
+        ├── test_prioridad.py
+        ├── test_reglas_contables.py
+        ├── test_respaldo.py
+        ├── test_territorio.py
+├── static/
+    ├── css/
+        ├── footers/
+            ├── footer_gestion.css
+        ├── headers/
+            ├── header_gestion.css
+        ├── pages/
+            ├── estadisticas.css
+            ├── gestion_modal.css
+            ├── gestion_panel.css
+            ├── panel_layout.css
+    ├── img/
+        ├── logo_iso_municipalidad.png
+    ├── js/
+        ├── gestion/
+            ├── agenda_calendar.js
+            ├── estadisticas_charts.js
+            ├── mapa_intervenciones.js
+            ├── seguimiento_media.js
+            ├── validaciones_form.js
+├── templates/
+    ├── base/
+        ├── base_panel.html
+    ├── footers/
+        ├── footer_gestion.html
+    ├── headers/
+        ├── header_gestion.html
+    ├── includes/
+        ├── sidebar_panel.html

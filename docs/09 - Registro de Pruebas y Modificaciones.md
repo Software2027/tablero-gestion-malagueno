@@ -137,13 +137,20 @@ Documento de seguimiento para anotar observaciones, ajustes visuales o cambios f
     3. En `static/css/pages/panel_layout.css`, el `aside` en móviles se comporta como un cajón deslizante off-canvas con animación fluida `transform: translateX(-105%)` a `translateX(0)`, con overlay de fondo desenfocado `.sidebar-backdrop` y cierre automático con botón, clic exterior o tecla Escape.
 
 - **Observación 18 (Gestión y Asignación de Roles de Usuario en Django Admin):**
-  - *Integración en Ficha de Usuario:* En `gestion/admin.py` se extendió el modelo `User` de Django (`CustomUserAdmin`) incorporando `PerfilUsuarioInline` (`admin.StackedInline`). Al crear o editar cualquier usuario en `/admin/auth/user/`, el administrador dispone de la sección integrada **"Perfil y Rol Municipal"** para definir:
-    1. **Rol Operativo:** `Intendencia`, `Asesoría Técnica` o `Secretaría`.
-    2. **Área Asignada:** Selector de las dependencias municipales.
-    3. **Dirección Asignada** y **Teléfono de Contacto**.
-  - *Visualización y Filtros en la Lista de Usuarios:* La tabla principal de usuarios exhibe el badge de color institucional del rol (`get_rol_badge`), el área asignada (`get_area`), y filtros laterales directos por rol (`perfil__rol`) y área (`perfil__area`).
-  - *Edición Rápida en Lote en Perfiles de Usuario:* En `/admin/gestion/perfilusuario/` se configuró `list_editable = ('rol', 'area')`, permitiendo modificar los roles y secretarías directamente en la grilla sin tener que abrir cada ficha individual.
-  - *Suite de Pruebas:* Se incorporó la prueba unitaria `test_admin_asignacion_rol_usuario` en `gestion/tests.py`, totalizando **11 tests automatizados aprobados** (`Ran 11 tests, OK`).
+  - *Integración en Ficha de Usuario:* En `gestion/admin.py` se extendió el modelo `User` de Django (`CustomUserAdmin`) incorporando `PerfilUsuarioInline` (`admin.StackedInline`).
+  - *Suite de Pruebas:* Se incorporó la prueba unitaria `test_admin_asignacion_rol_usuario`.
+
+- **Observación 19 (Refactor Integral Eje → Proyecto → Tarea, RBAC Definitivo, Agenda, Estadísticas y Reportes — Fases 0 a 8):**
+  - *Fase 0 — Modelos y Roles:* Creados `Eje`, `Proyecto`, `AmpliacionProyecto`, `ReconduccionTarea`; agregados `proyecto`, `es_otra` y `direcciones_invitadas` a `Tarea`; `PerfilUsuario.Rol` (`TextChoices` de 6 roles: `DEV`, `INTENDENCIA`, `ASESORIA`, `SECRETARIA`, `DIRECCION`, `PUBLICO`); `AuditLog` multi-entidad (`tarea`, `proyecto`, `ampliacion`, `reconduccion`, `evento`). Migración `0008`.
+  - *Fase 1 — Capa RBAC y Separación Técnica vs. Negocio:* Implementados `es_dev`, `get_rol`, `puede`, `queryset_proyectos_visibles`, `queryset_tareas_visibles`, `queryset_eventos_visibles`, `PermisoRequeridoMixin`, `@solo_dev`, `@no_dev_en_validacion` y `permisos_context`. Se corrigió la separación estricta: `DEV` (`is_superuser=True` único) administra `/admin/` y catálogos (`Eje`) pero recibe `403` si intenta validar o rechazar negocio; `INTENDENCIA` y `ASESORIA` validan negocio pero reciben `403` en `/admin/` y catálogos (`AUDITORIA_PERMISOS.md`).
+  - *Fase 2 — CRUD Ejes, Proyectos, Ampliaciones y Reconducciones:* Vistas en `gestion/views_proyectos.py`, forms con validaciones, signals, URLs con namespace `gestion:*` y templates completos.
+  - *Fase 3 — Tareas en Proyecto:* `Tarea.proyecto` obligatorio (migración `0009` + comando `migrar_tareas_a_proyecto`), `TareaForm` adaptado con `es_otra` y bloqueo de finalización en prioritarios, `TareaValidarView` y `TareaRechazarView`.
+  - *Fase 4 — Consolidación Financiera:* Properties `@cached_property` en `Proyecto` (`total_ampliaciones`, `total_reconducciones`, `mca_calculado`, `total_devengado`, `total_pagado`, `deuda_flotante`, `avance_ponderado`), `validar_regla_contable` y `calcular_semaforo_proyecto`.
+  - *Fase 5 — Módulo Agenda:* Modelo `EventoAgenda` (migración `0010`), FullCalendar v6 (`agenda_calendar.js`), API `/agenda/api/eventos/` con capa de fechas programadas de proyectos (solo lectura) y eventos de Asesoría.
+  - *Fase 6 — Módulo Estadísticas:* Dashboard Chart.js 4.x (`estadisticas_charts.js`), API JSON con caché de 60s (`ESTADISTICAS_CACHE_TTL`), exportación CSV y PDF.
+  - *Fase 7 — Reportes y Respaldo:* Informe PDF reestructurado a 5 secciones (`Resumen ejecutivo`, `Estado por Eje`, `Proyectos prioritarios`, `Inversión por Barrio`, `Anexo vencidas y bloqueadas`), filtros por Eje/Proyecto en `reportes.html` y respaldo/restauración atómica JSON con compatibilidad hacia atrás.
+  - *Fase 8 — Cierre y Suite Final:* Seed idempotente actualizado (`seed_datos_iniciales.py`), `README_ACTUALIZADO.md`, `ESTRUCTURA_FINAL.txt` y **34 tests unitarios/integración aprobados** (`Ran 34 tests in 49.051s - OK`).
+
 
 
 

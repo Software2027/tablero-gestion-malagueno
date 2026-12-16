@@ -23,6 +23,34 @@
     </div>
 </header>
 
+<!-- FILTROS POR EJE Y PROYECTO -->
+<div class="panel" style="margin-bottom: 20px;">
+    <form method="get" style="display: flex; gap: 12px; flex-wrap: wrap; align-items: end;">
+        <div class="field" style="margin: 0; min-width: 220px; flex: 1;">
+            <label>Filtrar por Eje Estratégico</label>
+            <select name="eje" class="form-select">
+                <option value="">Todos los ejes</option>
+                {% for e in ejes_filtro %}
+                <option value="{{ e.id }}" {% if filtros_activos.eje == e.id|stringformat:"s" %}selected{% endif %}>{{ e.nombre }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="field" style="margin: 0; min-width: 240px; flex: 1;">
+            <label>Filtrar por Proyecto</label>
+            <select name="proyecto" class="form-select">
+                <option value="">Todos los proyectos</option>
+                {% for p in proyectos_filtro %}
+                <option value="{{ p.id }}" {% if filtros_activos.proyecto == p.id|stringformat:"s" %}selected{% endif %}>{{ p.nombre }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div style="display: flex; gap: 8px;">
+            <button type="submit" class="btn btn-primary"><i class="fa-solid fa-filter fa-fw"></i> Filtrar</button>
+            <a href="{% url 'reportes' %}" class="btn alt">Limpiar</a>
+        </div>
+    </form>
+</div>
+
 <!-- CARDS RESUMEN FINANCIERO -->
 <div class="cards">
     <div class="card card-blue">
@@ -47,6 +75,47 @@
         <span class="card-label">Devengado Pendiente</span>
         <strong class="card-value" style="color: #92400e;">${{ totales_globales.devengado_pendiente_pago|floatformat:2 }}</strong>
         <small class="muted"><i class="fa-solid fa-hourglass-half fa-fw"></i> En trámite de cancelación</small>
+    </div>
+</div>
+
+<!-- MATRIZ COMPARATIVA EJE VS EJE -->
+<div class="panel" style="margin-bottom: 22px;">
+    <h3>
+        <span><i class="fa-solid fa-compass fa-fw" style="color: var(--color-primary);"></i> Comparativa Eje vs Eje</span>
+    </h3>
+    <div class="table-scroll">
+        <table>
+            <thead>
+                <tr>
+                    <th>Eje Estratégico</th>
+                    <th>Proyectos</th>
+                    <th>Tareas</th>
+                    <th>Semáforo</th>
+                    <th>Avance Promedio</th>
+                    <th>MCA Consolidado</th>
+                    <th>Total Pagado</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in matriz_ejes %}
+                <tr>
+                    <td><b>{{ item.eje.nombre }}</b></td>
+                    <td>{{ item.proyectos_count }}</td>
+                    <td>{{ item.tareas_count }}</td>
+                    <td>
+                        {% if item.semaforo == 'VERDE' %}<span class="traffic green"><i></i> Al día</span>
+                        {% elif item.semaforo == 'ROJO' %}<span class="traffic red"><i></i> Crítico</span>
+                        {% else %}<span class="traffic gray"><i></i> Sin proyectos</span>{% endif %}
+                    </td>
+                    <td><b>{{ item.avance }}%</b></td>
+                    <td>${{ item.mca|floatformat:2 }}</td>
+                    <td style="color: var(--color-primary); font-weight: 700;">${{ item.pagado|floatformat:2 }}</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="7" class="muted">No hay ejes registrados.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
     </div>
 </div>
 
@@ -154,6 +223,45 @@
                     <td><b>{{ b_item.tareas_principales_count }}</b></td>
                     <td><span class="muted">{{ b_item.tareas_adicionales_count }}</span></td>
                 </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- MATRIZ FINANCIERA CONSOLIDADA POR PROYECTO -->
+<div class="panel" style="margin-top: 22px;">
+    <h3>
+        <span><i class="fa-solid fa-diagram-project fa-fw" style="color: var(--color-primary);"></i> Consolidado Financiero por Proyecto</span>
+    </h3>
+    <div class="table-scroll">
+        <table>
+            <thead>
+                <tr>
+                    <th>Proyecto</th>
+                    <th>Eje / Secretaría</th>
+                    <th>Semáforo</th>
+                    <th>MCA Calculado</th>
+                    <th>Devengado</th>
+                    <th>Pagado</th>
+                    <th>Deuda Flotante</th>
+                    <th>Avance Ponderado</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in matriz_proyectos %}
+                <tr>
+                    <td><b>{{ item.proyecto.nombre }}</b></td>
+                    <td>{{ item.proyecto.eje.nombre }} · {{ item.proyecto.secretaria_responsable.codigo }}</td>
+                    <td><span style="color: {{ item.semaforo.color_hex }}; font-weight: 700;">{{ item.semaforo.estado }}</span></td>
+                    <td><b>${{ item.proyecto.mca_calculado|floatformat:2 }}</b></td>
+                    <td>${{ item.proyecto.total_devengado|floatformat:2 }}</td>
+                    <td style="color: var(--color-primary); font-weight: 700;">${{ item.proyecto.total_pagado|floatformat:2 }}</td>
+                    <td style="color: #92400e;">${{ item.proyecto.deuda_flotante|floatformat:2 }}</td>
+                    <td><b>{{ item.proyecto.avance_ponderado }}%</b></td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="8" class="muted">No hay proyectos visibles registrados.</td></tr>
                 {% endfor %}
             </tbody>
         </table>

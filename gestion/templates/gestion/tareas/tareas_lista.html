@@ -16,22 +16,80 @@
     </div>
 </header>
 
+<!-- BANDEJAS: MI BANDEJA VS SUPERVISIÓN VS TAREAS COMPARTIDAS (SOLO ROLES OPERATIVOS) -->
+{% if usa_bandejas %}
+<div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px;">
+    <a href="{% url 'tareas_lista' %}?bandeja=mia"
+       class="btn {% if bandeja_activa == 'mia' %}btn-primary{% else %}alt{% endif %}"
+       style="font-size: 13px; padding: 9px 16px; display: inline-flex; align-items: center; gap: 8px;">
+        <i class="fa-solid fa-inbox fa-fw"></i> Mi Bandeja
+        <span style="background: {% if bandeja_activa == 'mia' %}rgba(255,255,255,0.22){% else %}#e2e8f0; color: #334155{% endif %}; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 800;">
+            {{ count_bandeja_mia }}
+        </span>
+    </a>
+    {% if mostrar_bandeja_supervision %}
+    <a href="{% url 'tareas_lista' %}?bandeja=supervision"
+       class="btn {% if bandeja_activa == 'supervision' %}btn-primary{% else %}alt{% endif %}"
+       style="font-size: 13px; padding: 9px 16px; display: inline-flex; align-items: center; gap: 8px;">
+        <i class="fa-solid fa-eye fa-fw"></i> Supervisión
+        <span style="background: {% if bandeja_activa == 'supervision' %}rgba(255,255,255,0.22){% else %}#e2e8f0; color: #334155{% endif %}; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 800;">
+            {{ count_bandeja_supervision }}
+        </span>
+    </a>
+    {% endif %}
+    <a href="{% url 'tareas_lista' %}?bandeja=compartidas"
+       class="btn {% if bandeja_activa == 'compartidas' %}btn-primary{% else %}alt{% endif %}"
+       style="font-size: 13px; padding: 9px 16px; display: inline-flex; align-items: center; gap: 8px;">
+        <i class="fa-solid fa-handshake fa-fw"></i> Tareas Compartidas
+        <span style="background: {% if bandeja_activa == 'compartidas' %}rgba(255,255,255,0.22){% else %}#e2e8f0; color: #334155{% endif %}; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 800;">
+            {{ count_bandeja_compartidas }}
+        </span>
+    </a>
+</div>
+{% endif %}
+
 <!-- FILTROS Y BÚSQUEDA -->
 <div class="filter-card">
     <form method="get" action="{% url 'tareas_lista' %}">
+        {% if usa_bandejas %}<input type="hidden" name="bandeja" value="{{ bandeja_activa }}">{% endif %}
         <div class="filter-grid-top">
             <div class="search-input-wrap">
                 <i class="fa-solid fa-magnifying-glass"></i>
-                <input type="text" name="q" placeholder="Buscar por título, responsable o localidad..." value="{{ request.GET.q }}">
+                <input type="text" name="q" placeholder="Buscar por título, proyecto o responsable..." value="{{ request.GET.q }}">
+            </div>
+
+            <div>
+                <select name="eje" class="filter-select">
+                    <option value="">Todos los ejes</option>
+                    {% for e in ejes %}
+                        <option value="{{ e.id }}" {% if request.GET.eje == e.id|stringformat:"i" %}selected{% endif %}>{{ e.nombre }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div>
+                <select name="proyecto" class="filter-select">
+                    <option value="">Todos los proyectos</option>
+                    {% for p in proyectos %}
+                        <option value="{{ p.id }}" {% if request.GET.proyecto == p.id|stringformat:"i" %}selected{% endif %}>{{ p.nombre }}</option>
+                    {% endfor %}
+                </select>
             </div>
 
             <div>
                 <select name="area" class="filter-select">
-                    <option value="">Todas las áreas</option>
+                    <option value="">Todas las secretarías</option>
                     {% for a in areas %}
-                        <option value="{{ a.id }}" {% if request.GET.area == a.id|stringformat:"i" %}selected{% endif %}>
-                            {{ a.nombre }}
-                        </option>
+                        <option value="{{ a.id }}" {% if request.GET.area == a.id|stringformat:"i" %}selected{% endif %}>{{ a.nombre }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div>
+                <select name="direccion" class="filter-select">
+                    <option value="">Todas las direcciones</option>
+                    {% for d in direcciones %}
+                        <option value="{{ d.id }}" {% if request.GET.direccion == d.id|stringformat:"i" %}selected{% endif %}>{{ d.nombre }} ({{ d.area.codigo }})</option>
                     {% endfor %}
                 </select>
             </div>
@@ -46,27 +104,32 @@
             </div>
 
             <div>
-                <select name="prioridad" class="filter-select">
-                    <option value="">Todas las prioridades</option>
-                    {% for key, val in prioridades %}
-                        <option value="{{ key }}" {% if request.GET.prioridad == key %}selected{% endif %}>{{ val }}</option>
-                    {% endfor %}
-                </select>
+                <input type="date" name="fecha_desde" value="{{ request.GET.fecha_desde }}" class="filter-select" title="Fecha programada desde">
+            </div>
+
+            <div>
+                <input type="date" name="fecha_hasta" value="{{ request.GET.fecha_hasta }}" class="filter-select" title="Fecha programada hasta">
             </div>
         </div>
 
         <div class="filter-row-bottom">
             <div class="filter-chips-group">
-                <label class="filter-chip-toggle chip-warning" title="Filtrar por tareas prioritarias de Intendencia">
+                <label class="filter-chip-toggle chip-warning" title="Filtrar por tareas o proyectos prioritarios de Intendencia">
                     <input type="checkbox" name="prioritario" value="1" {% if request.GET.prioritario == '1' %}checked{% endif %}>
                     <i class="fa-solid fa-star" style="color: #e6a33e;"></i>
                     <span>Prioritario Intendencia</span>
                 </label>
 
-                <label class="filter-chip-toggle chip-danger" title="Filtrar por tareas cuya fecha límite ya venció">
+                <label class="filter-chip-toggle chip-danger" title="Filtrar por tareas cuya fecha programada ya venció">
                     <input type="checkbox" name="vencidas" value="1" {% if request.GET.vencidas == '1' %}checked{% endif %}>
                     <i class="fa-solid fa-triangle-exclamation" style="color: #dc2626;"></i>
                     <span>Solo vencidas</span>
+                </label>
+
+                <label class="filter-chip-toggle" title="Filtrar tareas colaborativas">
+                    <input type="checkbox" name="es_otra" value="1" {% if request.GET.es_otra == '1' %}checked{% endif %}>
+                    <i class="fa-solid fa-handshake" style="color: #0284c7;"></i>
+                    <span>Colaborativas</span>
                 </label>
             </div>
 
@@ -88,52 +151,67 @@
         <table>
             <thead>
                 <tr>
-                    <th style="width: 50px;">#</th>
-                    <th>Tarea / Proyecto</th>
-                    <th>Área principal</th>
-                    <th>Responsable</th>
+                    <th style="width: 65px;">Prioridad</th>
+                    <th>Proyecto</th>
+                    <th>Título</th>
+                    <th>Secretaría</th>
+                    <th>Dirección</th>
+                    <th>Fecha Programada</th>
                     <th>Estado</th>
-                    <th>Prioridad</th>
-                    <th>Avance Físico / Fin.</th>
-                    <th>Monto Pagado / MCA</th>
-                    <th>Vence</th>
+                    <th>Avance</th>
+                    <th>Monto (MCA / Pagado)</th>
+                    <th>Barrio</th>
                     <th style="text-align: right; min-width: 190px;">Acciones</th>
                 </tr>
             </thead>
             <tbody>
                 {% for t in tareas %}
                 <tr>
-                    <td style="font-weight: 700; color: var(--muted);">
-                        #{{ t.id }}
+                    <td style="text-align: center;">
+                        {% if t.esta_vencida %}
+                            <i class="fa-solid fa-triangle-exclamation" style="color: #dc2626;" title="Vencida"></i>
+                        {% endif %}
+                        {% if t.prioritario_intendencia or t.proyecto.es_prioritario_intendencia %}
+                            <i class="fa-solid fa-star" style="color: #e6a33e;" title="Proyecto/Tarea Prioritario"></i>
+                        {% endif %}
+                        {% if not t.esta_vencida and not t.prioritario_intendencia and not t.proyecto.es_prioritario_intendencia %}
+                            <span class="pill" style="font-size: 10px;">{{ t.get_prioridad_display }}</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if t.proyecto %}
+                        <a href="{% url 'gestion:proyecto_detail' t.proyecto.pk %}" style="font-size: 12px; font-weight: 700; color: #102b4f; text-decoration: none;">
+                            {{ t.proyecto.nombre }}
+                        </a>
+                        <div class="muted" style="font-size: 11px;">{{ t.proyecto.eje.nombre }}</div>
+                        {% else %}
+                        <span class="muted">—</span>
+                        {% endif %}
                     </td>
                     <td>
                         <a href="{% url 'tarea_seguimiento' t.pk %}" class="task-name-link">
-                            {{ t.titulo }}
+                            #{{ t.id }} · {{ t.titulo }}
                         </a>
-                        <div class="muted">
-                            {% if t.prioritario_intendencia %}
-                                <span style="color: #92400e; font-weight: 700;">
-                                    <i class="fa-solid fa-star" style="color: #e6a33e;"></i> PRIORITARIO
-                                </span> · 
-                            {% endif %}
-                            {% if t.barrio_principal %}
-                                <i class="fa-solid fa-location-dot" style="color: var(--color-primary); margin-right: 3px;"></i>{{ t.barrio_principal.nombre }}
-                            {% else %}
-                                General
-                            {% endif %}
-                        </div>
+                        {% if t.es_otra %}
+                        <div><span class="pill" style="background: #e0f2fe; color: #0369a1; font-size: 10px;">es_otra</span></div>
+                        {% endif %}
                     </td>
                     <td>
                         <span style="font-weight: 700; color: {{ t.area_principal.color_identificador }};">
                             {{ t.area_principal.codigo }}
                         </span>
-                        {% if t.direccion %}
-                            <div class="muted">{{ t.direccion.nombre }}</div>
-                        {% endif %}
                     </td>
                     <td>
-                        <i class="fa-solid fa-user fa-fw" style="color: var(--muted); margin-right: 3px;"></i>
-                        {{ t.responsable_operativo|default:"Sin asignar" }}
+                        {{ t.direccion.nombre|default:"—" }}
+                    </td>
+                    <td>
+                        {% if t.fecha_limite %}
+                            <div {% if t.esta_vencida %}style="color: var(--color-status-red); font-weight: 700;"{% endif %}>
+                                <i class="fa-regular fa-calendar-days fa-fw" style="margin-right: 3px;"></i>{{ t.fecha_limite|date:"d/m/Y" }}
+                            </div>
+                        {% else %}
+                            <span class="muted">—</span>
+                        {% endif %}
                     </td>
                     <td>
                         {% if t.estado == 'FINALIZADA' %}
@@ -149,34 +227,22 @@
                         {% endif %}
                     </td>
                     <td>
-                        <span class="pill" style="font-size: 10px;">{{ t.get_prioridad_display }}</span>
-                    </td>
-                    <td>
-                        <div style="font-size: 12px;">
-                            Fís: <b>{{ t.porcentaje_fisico }}%</b>
-                        </div>
-                        <div style="font-size: 11px; color: var(--muted);">
-                            Fin: <b>{{ t.porcentaje_financiero }}%</b>
-                        </div>
+                        <div style="font-size: 12px;">Gral: <b>{{ t.porcentaje_general }}%</b></div>
+                        <div style="font-size: 11px; color: var(--muted);">Fís: <b>{{ t.porcentaje_fisico }}%</b></div>
                     </td>
                     <td>
                         <div style="font-size: 13px; font-weight: 700; color: var(--color-primary);">
-                            ${{ t.monto_pagado|floatformat:2 }}
+                            ${{ t.monto_contractual_actualizado|floatformat:2 }}
                         </div>
                         <div style="font-size: 11px; color: var(--muted);">
-                            MCA: ${{ t.monto_contractual_actualizado|floatformat:2 }}
+                            Pag: ${{ t.monto_pagado|floatformat:2 }}
                         </div>
                     </td>
                     <td>
-                        {% if t.fecha_limite %}
-                            <div {% if t.esta_vencida %}style="color: var(--color-status-red); font-weight: 700;"{% endif %}>
-                                <i class="fa-regular fa-calendar-days fa-fw" style="margin-right: 3px;"></i>{{ t.fecha_limite|date:"d/m/Y" }}
-                            </div>
-                            {% if t.esta_vencida %}
-                                <span class="pill late" style="font-size: 10px;">Vencida</span>
-                            {% endif %}
+                        {% if t.barrio_principal %}
+                            <i class="fa-solid fa-location-dot" style="color: var(--color-primary); margin-right: 3px;"></i>{{ t.barrio_principal.nombre }}
                         {% else %}
-                            <span class="muted">—</span>
+                            <span class="muted">General</span>
                         {% endif %}
                     </td>
                     <td style="text-align: right;">
@@ -185,12 +251,13 @@
                                 <i class="fa-solid fa-comments fa-fw"></i> Seguimiento
                             </a>
 
-                            {% if t.estado == 'PARA_VALIDAR' and user.perfil.rol in 'INTENDENCIA ASESORIA' or user.is_superuser %}
+                            {% if t.estado == 'PARA_VALIDAR' and puede_validar_negocio %}
                                 <a href="{% url 'tarea_validar' t.pk %}" class="btn btn-sm" style="background: #7c3aed; color: #fff;" title="Validar resolución">
                                     <i class="fa-solid fa-clipboard-check fa-fw"></i>
                                 </a>
                             {% endif %}
 
+                            {% if t.pk in tareas_editables_ids %}
                             <a href="{% url 'tarea_editar' t.pk %}" class="btn alt btn-sm" title="Editar tarea">
                                 <i class="fa-solid fa-pen-to-square fa-fw"></i>
                             </a>
@@ -201,6 +268,7 @@
                                     <i class="fa-solid fa-trash-can fa-fw"></i>
                                 </button>
                             </form>
+                            {% endif %}
                         </div>
                     </td>
                 </tr>

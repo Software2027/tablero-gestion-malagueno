@@ -1,92 +1,54 @@
-# 👥 03 - Jerarquía Organizativa y Permisos
-#roles #permisos #rbac #seguridad #intendencia #secretarias
+# 03 - Jerarquía Organizativa y Permisos
+#roles #permisos #rbac #seguridad #dev #intendencia #asesoria #secretarias #direccion #publico
 
-Especificación del modelo de control de acceso basado en roles (RBAC), jerarquías operativas y matriz de atribuciones para la primera etapa del sistema.
+Especificación del modelo de control de acceso basado en roles (RBAC) en `gestion/utils.py` (`get_rol`, `es_dev`, `puede`, `queryset_proyectos_visibles`, `queryset_tareas_visibles`, `queryset_eventos_visibles`, `PermisoRequeridoMixin`, `@solo_dev`, `@no_dev_en_validacion`).
 
 Vínculos: [[00 - Tablero General (Home)]] | [[02 - Modelo de Datos y Entidades]] | [[04 - Flujo de Trabajo y Ciclo de Vida de Tareas]]
 
 ---
 
-## 🏛️ Estructura de Perfiles
+## Estructura de Perfiles (6 Roles)
 
-El sistema contempla **tres perfiles de usuario operativos** con credenciales de acceso directo, junto con roles operativos sin cuenta propia y órganos externos.
-
-```
-                    ┌─────────────────────────┐
-                    │       INTENDENCIA       │ (Control Total y Visibilidad Global)
-                    └────────────┬────────────┘
-                                 │
-                    ┌────────────▼────────────┐
-                    │    ASESORÍA TÉCNICA     │ (Visibilidad Global, Gestión y Soporte)
-                    └────────────┬────────────┘
-                                 │
-           ┌─────────────────────┴─────────────────────┐
-           ▼                                           ▼
-┌───────────────────────┐                   ┌───────────────────────┐
-│     SECRETARÍA A      │                   │     SECRETARÍA B      │ (Ámbito Propio e Interáreas)
-└──────────┬────────────┘                   └──────────┬────────────┘
-           │                                           │
-  [ Resp. Operativos ]                        [ Resp. Operativos ]    (Directores / Personal sin usuario)
-```
-
----
-
-## 📑 Matriz de Permisos
-
-| Acción / Operación | Intendencia | Asesoría Técnica | Secretarías | Directores / Personal |
-| :--- | :---: | :---: | :---: | :---: |
-| **Tiene usuario de acceso al sistema** | ✅ Sí | ✅ Sí | ✅ Sí | ❌ No (solo asignable como texto/responsable) |
-| **Visibilidad de tareas** | 🌐 Todas (Global) | 🌐 Todas (Global) | 🏢 Su área + Interáreas | ❌ Sin acceso |
-| **Crear nuevas tareas** | ✅ Sí | ✅ Sí | ✅ Sí (para su área) | ❌ |
-| **Editar tareas propias** | ✅ Sí | ✅ Sí | ✅ Sí | ❌ |
-| **Editar tareas de otras secretarías** | ✅ Sí | ✅ Sí | ❌ No | ❌ |
-| **Reasignar área responsable** | ✅ Sí | ✅ Sí | ❌ No | ❌ |
-| **Marcar / Desmarcar "Prioritario Intendencia"** | ✅ Sí | ✅ Sí | ❌ No | ❌ |
-| **Finalizar tareas ordinarias** | ✅ Sí | ✅ Sí | ✅ Sí | ❌ |
-| **Validar tareas prioritarias de Intendencia** | ✅ Sí (Exclusivo) | ❌ No (Requiere Intendente) | ❌ No | ❌ |
-| **Eliminar tareas físicamente** | ❌ Nadie (Soft Delete) | ❌ Nadie (Soft Delete) | ❌ Nadie (Soft Delete) | ❌ |
-| **Archivar tareas (Soft Delete)** | ✅ Sí | ✅ Sí | ✅ Sí (de su área) | ❌ |
-| **Exportar reportes (CSV / JSON / PDF)** | ✅ Sí | ✅ Sí | ✅ Sí (alcance su área) | ❌ |
-| **Importar respaldos de base de datos** | ✅ Sí | ✅ Sí | ❌ No | ❌ |
+1. **`DEV` (Superusuario Técnico único, `is_superuser=True`)**:
+   - No requiere `PerfilUsuario`; se detecta automáticamente por `es_dev(user)`.
+   - Único autorizado a ingresar al Admin de Django (`/admin/`) y configurar catálogos (`Eje`, `Barrio`, `Area`, `Direccion`, etc.).
+   - Puede crear/editar proyectos, tareas y dar soporte en Agenda.
+   - **No participa del circuito de validación de negocio** (`validar_proyecto`, `validar_tarea`, cierre de prioritarios): recibe `403` (*"El superusuario no participa del circuito de validación de negocio."*).
+2. **`INTENDENCIA`**:
+   - Visibilidad y gestión global de negocio: ejes (solo lectura), proyectos, tareas, marcar prioritario, aprobar/rechazar validaciones, reportes y respaldo JSON.
+   - Ve la Agenda en solo lectura (`gestionar_agenda = False`).
+   - **No** accede al Admin de Django (`403`) ni configura catálogos (`403`).
+3. **`ASESORIA` (Asesoría Técnica)**:
+   - Mismos permisos de negocio que `INTENDENCIA` (incluida validación de proyectos/tareas prioritarios).
+   - Administrador funcional exclusivo de la **Agenda** (`gestionar_agenda = True`).
+   - **No** accede al Admin de Django ni configura catálogos (`403`).
+4. **`SECRETARIA`**:
+   - Acceso a proyectos/tareas de su Secretaría + tareas colaborativas `es_otra=True` donde su Secretaría/Dirección esté invitada.
+   - No puede editar tareas `es_otra` ajenas (solo actualizar seguimiento).
+   - No puede finalizar proyectos/tareas prioritarios (debe enviarlos a `PARA_VALIDAR`).
+5. **`DIRECCION`**:
+   - Acceso a proyectos donde interviene y tareas de su Dirección + tareas `es_otra=True` donde esté invitada.
+   - Solo modifica/completa seguimiento de sus tareas asignadas.
+6. **`PUBLICO`**:
+   - Usuario autenticado de auditoría en modo solo lectura sobre proyectos y tareas en estado `FINALIZADO`.
+   - Sin acceso a `/respaldo/` (`403`), `/agenda/` (`403`) ni configuración.
 
 ---
 
-## 🔍 Detalle por Perfil
+## Matriz de Permisos (`puede(user, accion, objeto=None)`)
 
-### 1. Intendencia
-- **Alcance:** Máxima autoridad municipal. Visibilidad irrestricta de todas las Secretarías y Direcciones.
-- **Capacidades Especiales:**
-  - Puede fijar el indicador de "Prioritario para Intendencia".
-  - Autoridad final de aprobación para tareas prioritarias elevadas para validación.
-  - Importación y restauración de datos.
-
-### 2. Asesoría Técnica
-- **Alcance:** Coordinación estratégica transversal y soporte de gestión.
-- **Capacidades Especiales:**
-  - Visibilidad de todos los registros y métricas de todas las áreas.
-  - Puede validar tareas por delegación directa de Intendencia (salvo las marcadas como prioritarias para el Intendente).
-  - Marcado de prioridades y soporte a Secretarías.
-
-### 3. Secretarías
-- **Alcance:** Departamentos ejecutivos (ej. Secretaría de Obras Públicas, Secretaría de Hacienda, Secretaría de Salud, etc.).
-- **Reglas de Acceso:**
-  - Solo visualizan y gestionan tareas donde su área sea la **Área Principal** o figure en **Áreas Intervinientes**.
-  - No pueden alterar ni consultar tareas confidenciales o exclusivas de otras secretarías ajenas.
-  - Tienen autonomía para crear tareas y cargar responsables operativos.
-
-### 4. Directores y Personal Administrativo
-- En esta etapa inicial **NO** cuentan con credenciales de inicio de sesión.
-- Se registran en el campo de texto descriptivo `responsable_operativo` de la tarea o vinculados a la `Direccion` correspondiente.
-
-### 5. Organismos Independientes (HCD y HTC)
-- **Honorable Concejo Deliberante (HCD)** y **Honorable Tribunal de Cuentas (HTC)**:
-  - No poseen usuario ni acceso a la plataforma.
-  - El sistema permite documentar tareas de articulación institucional donde intervengan, pero sin darles acceso a la plataforma.
-
----
-
-## 🛡️ Doble Capa de Seguridad
-
-1. **Frontend (Capa de Presentación):** Ocultamiento condicional de botones, formularios de carga y enlaces de validación/importación según el rol en sesión.
-2. **Backend (Capa de Control - Django):** Mixins personalizados (`IntendenciaRequiredMixin`, `AsesoriaOrIntendenciaMixin`, `SecretariaScopeQuerysetMixin`) y validaciones en métodos `save()` y `clean()` que impiden el bypass de seguridad vía manipulación de requests HTTP.
-
+| Acción | DEV | INTENDENCIA | ASESORIA | SECRETARIA | DIRECCION | PUBLICO |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`acceder_admin_django`** | Sí | No (403) | No (403) | No (403) | No (403) | No (403) |
+| **`configurar_catalogos` (Ejes, etc.)** | Sí | No (403) | No (403) | No (403) | No (403) | No (403) |
+| **`ver_todo`** | Sí | Sí | Sí | No | No | No |
+| **`ver_proyecto` / `ver_tarea`** | Sí | Sí | Sí | Su ámbito + `es_otra` | Su ámbito + `es_otra` | Solo `FINALIZADO` |
+| **`crear_proyecto` / `editar_proyecto`** | Sí | Sí | Sí | Solo su Secretaría | No | No |
+| **`validar_proyecto` / `validar_tarea`** | **No (403)** | Sí (`PARA_VALIDAR`) | Sí (`PARA_VALIDAR`) | No | No | No |
+| **`finalizar_proyecto` / `finalizar_tarea` (prioritario)** | **No (403)** | Sí | Sí | No (`PARA_VALIDAR`) | No (`PARA_VALIDAR`) | No |
+| **`editar_tarea`** | Sí | Sí | Sí | Solo dueña | Solo dueña | No |
+| **`actualizar_seguimiento_tarea`** | Sí | Sí | Sí | Dueña o `es_otra` invitada | Asignada o `es_otra` invitada | No |
+| **`ver_datos_respaldo`** | Sí | Sí | Sí | No (403) | No (403) | No (403) |
+| **`exportar_reportes` / Estadísticas** | Sí (Global) | Sí (Global) | Sí (Global) | Filtrado | Filtrado | Solo `FINALIZADO` |
+| **`ver_agenda`** | Sí | Sí (Solo lectura) | Sí | Sus eventos/proy. | Sus eventos/proy. | No (403) |
+| **`gestionar_agenda`** | Sí (Soporte) | No (403) | Sí (Exclusivo) | No (403) | No (403) | No (403) |

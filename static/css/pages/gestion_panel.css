@@ -266,7 +266,7 @@ input[type="checkbox"]:hover {
   display: flex;
   align-items: center;
   gap: 10px;
-  border: 1px solid #bfd3ec;
+  border: 1.5px solid #bfd3ec;
   border-radius: 10px;
   padding: 12px 14px;
   background: #eff6ff;
@@ -274,13 +274,36 @@ input[type="checkbox"]:hover {
   font-weight: 700;
   color: #17436c;
   min-height: 44px;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
-.priority-toggle input {
-  width: 19px;
-  height: 19px;
-  accent-color: #17436c;
+.priority-toggle input,
+.priority-toggle input[type="checkbox"] {
+  appearance: checkbox !important;
+  -webkit-appearance: checkbox !important;
+  width: 19px !important;
+  height: 19px !important;
+  min-width: 19px;
+  min-height: 19px;
+  padding: 0 !important;
+  margin: 0 !important;
+  accent-color: #338c33;
   cursor: pointer;
+  flex-shrink: 0;
+}
+
+.priority-toggle:has(input[type="checkbox"]:checked) {
+  background: #fefce8;
+  border-color: #eab308;
+  color: #854d0e;
+}
+
+.priority-toggle:has(input[type="checkbox"]:disabled) {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #64748b;
+  cursor: not-allowed;
+  opacity: 0.75;
 }
 
 .priority-toggle span {

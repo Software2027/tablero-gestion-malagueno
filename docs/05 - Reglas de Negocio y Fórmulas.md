@@ -1,78 +1,55 @@
-# 📐 05 - Reglas de Negocio y Fórmulas
+# 05 - Reglas de Negocio y Fórmulas
 #reglas-negocio #formulas #finanzas #semaforo #territorio
 
-Fórmulas matemáticas, algoritmos de cálculo financiero, lógica de impacto barrial y reglas de salud operativa para el sistema.
+Fórmulas matemáticas de consolidación financiera por Proyecto y Tarea, regla contable blindada, imputación territorial barrial y semáforos de salud.
 
 Vínculos: [[00 - Tablero General (Home)]] | [[02 - Modelo de Datos y Entidades]] | [[04 - Flujo de Trabajo y Ciclo de Vida de Tareas]]
 
 ---
 
-## 💰 1. Control Presupuestario y Financiero
+## 1. Consolidación Financiera a Nivel Proyecto
 
-Las magnitudes presupuestarias de cada tarea se rigen por las siguientes identidades contables:
+Cada `Proyecto` expone propiedades cacheadas (`@cached_property`):
 
-### 1.1. Monto Contractual Actualizado ($MCA$)
-Representa el monto total vigente del contrato, contemplando variaciones de costos y ampliaciones de obra:
-$$MCA = \text{Monto Adjudicado} + \text{Redeterminaciones} + \text{Ampliaciones}$$
-
-### 1.2. Devengado Pendiente de Pago ($DPP$)
-Monto certificado o comprometido administrativamente pero aún no liquidado efectivamente:
-$$DPP = \max(0, \; \text{Monto Devengado} - \text{Monto Pagado})$$
-
-### 1.3. Avance Financiero Porcentual ($AF_\%$)
-Tasa de ejecución financiera real sobre el contrato actualizado:
-$$AF_\% = \begin{cases} 
-\left( \dfrac{\text{Monto Pagado}}{MCA} \right) \times 100 & \text{si } MCA > 0 \\ 
-0 & \text{si } MCA = 0 
-\end{cases}$$
-
-### 1.4. Validaciones Estrictas de Consistencia Contable
-El modelo y los formularios aplicarán las siguientes restricciones de validación:
-1. $\text{Monto Pagado} \le \text{Monto Devengado}$
-2. $\text{Monto Devengado} \le MCA$
-3. $\text{Monto Adjudicado} \ge 0, \quad \text{Redeterminaciones} \ge 0, \quad \text{Ampliaciones} \ge 0$
+- **Total Ampliaciones:** $\text{total\_ampliaciones} = \sum \text{AmpliacionProyecto.monto}$ (debe ser $> 0$).
+- **Total Reconducciones:** $\text{total\_reconducciones} = \sum \text{ReconduccionTarea.monto\_ajuste}$ (puede ser negativo o positivo).
+- **MCA Calculado del Proyecto:**
+  $$MCA_{\text{proyecto}} = \text{monto\_base} + \text{total\_ampliaciones} + \text{total\_reconducciones} \quad (\ge 0)$$
+- **Total Devengado:** $\sum \text{tarea.monto\_devengado}$ (tareas no archivadas).
+- **Total Pagado:** $\sum \text{tarea.monto\_pagado}$ (tareas no archivadas).
+- **Deuda Flotante:** $\text{total\_devengado} - \text{total\_pagado}$.
+- **Avance Ponderado (`avance_ponderado`):**
+  - Excluye tareas archivadas y `CANCELADAS`.
+  - Si $\sum \text{MCA}_{\text{tarea}} > 0$: $\dfrac{\sum (\text{porcentaje\_general}_i \times MCA_i)}{\sum MCA_i}$.
+  - Si todas las tareas tienen monto $0$: promedio simple de `porcentaje_general`.
 
 ---
 
-## 📍 2. Impacto Territorial y Beneficiarios
+## 2. Regla Contable Blindada (Tarea y Proyecto)
 
-Para evitar la duplicación contable de partidas en el presupuesto municipal, la imputación espacial sigue las siguientes normas:
-
-### 2.1. Criterio de Imputación de Inversión
-- **Barrio Principal:** Absorbe el **100%** del monto de la tarea en los cálculos de inversión acumulada por barrio.
-- **Barrios Adicionales / Colindantes:** Se registran con fines de impacto de cobertura comunitaria, pero computan **$0** en las sumatorias de inversión territorial para prevenir distorsión estadística.
-
-### 2.2. Modalidades de Estimación de Beneficiarios
-
-| Modalidad | Campo de Entrada | Algoritmo de Cálculo de Habitantes Impactados |
-| :--- | :--- | :--- |
-| **Viviendas** | Número de viviendas beneficiadas | $\text{Beneficiarios} = \text{Viviendas} \times 3.5$ (Factor INDEC Malagueño) |
-| **Personas** | Número directo de personas | $\text{Beneficiarios} = \text{Valor ingresado directamente}$ |
-| **Sin Dato** | N/A (Tareas administrativas/legales) | $\text{Beneficiarios} = 0$ |
+Implementada en `validar_regla_contable()` (`gestion/utils.py`) y ejecutada en `Tarea.clean()` y `Proyecto.clean()`:
+$$0 \le \text{Monto Pagado} \le \text{Monto Devengado} \le MCA$$
+Cualquier intento de guardar datos que violen esta desigualdad lanza `ValidationError` y bloquea el guardado.
 
 ---
 
-## 🚦 3. Motor del Semáforo de Salud Operativa
+## 3. Impacto Territorial y Beneficiarios
 
-Cada Secretaría o Dirección recibe un color de semáforo calculado en tiempo real que refleja su nivel de cumplimiento:
+- **Barrio Principal:** Absorbe el **100%** del monto de la tarea para evitar duplicación presupuestaria.
+- **Barrios Adicionales:** Registran cobertura territorial sin sumar montos.
+- **Beneficiarios:** Por viviendas ($\text{viviendas} \times 3.5$), por personas directas/indirectas o sin dato ($0$).
 
-```mermaid
-flowchart TD
-    Start([Evaluar Área]) --> CheckVencidas{¿Tiene al menos 1<br/>tarea VENCIDA?}
-    CheckVencidas -- Sí --> Red[🔴 ROJO: Crítico]
-    CheckVencidas -- No --> CheckAlerta{¿Tiene tareas BLOQUEADAS<br/>o que vencen en <= 7 días?}
-    CheckAlerta -- Sí --> Yellow[🟡 AMARILLO: Atención]
-    CheckAlerta -- No --> CheckActivas{¿Tiene tareas activas<br/>o finalizadas?}
-    CheckActivas -- Sí --> Green[🟢 VERDE: Al día / Saludable]
-    CheckActivas -- No --> Gray[⚪ GRIS: Sin actividad]
-```
+---
 
-### Tabla Resumen de Criterios de Salud
+## 4. Semáforos de Salud (`gestion/utils.py`)
 
-| Estado Semáforo | Código Hex | Condición Lógica | Significado Operativo |
-| :--- | :---: | :--- | :--- |
-| **🔴 Rojo** | `#dc2626` | $\exists \text{ tarea activa con } \text{fecha\_limite} < \text{hoy}$ | Situación crítica; incumplimiento de plazos fijados |
-| **🟡 Amarillo** | `#eab308` | Sin vencidas, pero con $\text{estado} = \text{BLOQUEADA}$ o $\text{fecha\_limite} \le \text{hoy} + 7\text{ días}$ | Alerta preventiva; requiere gestión de destrabe o celeridad |
-| **🟢 Verde** | `#338c33` | Sin vencidas ni alertas; tareas en curso regular o finalizadas | Cumplimiento óptimo de cronograma y gestión |
-| **⚪ Gris** | `#9ca3af` | Total de tareas asociadas = 0 | Área o Dirección sin proyectos asignados |
+### Semáforo por Área (`calcular_semaforo_area`)
+- **ROJO:** Al menos 1 tarea vencida (`fecha_limite < hoy` y no finalizada).
+- **AMARILLO:** Sin vencidas, con tareas `BLOQUEADA` o próximas a vencer ($\le 7$ días).
+- **VERDE:** Al día.
+- **GRIS:** Sin tareas asignadas.
 
+### Semáforo por Proyecto (`calcular_semaforo_proyecto`)
+- **ROJO:** Tiene tareas vencidas **o** $\text{deuda\_flotante} > 30\%$ del `total_devengado`.
+- **AMARILLO:** Sin alertas rojas, con tareas bloqueadas o próximas a vencer ($\le 7$ días).
+- **VERDE:** Ejecución y finanzas al día.

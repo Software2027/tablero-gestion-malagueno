@@ -1,0 +1,114 @@
+{% extends 'base/base_panel.html' %}
+{% load static %}
+
+{% block title %}Eje · {{ eje.nombre }}{% endblock %}
+
+{% block content %}
+<header>
+    <div>
+        <h2><i class="fa-solid fa-compass fa-fw" style="color: var(--color-primary);"></i> {{ eje.nombre }}</h2>
+        <p>
+            <span class="badge" style="background: #e0f2fe; color: #0369a1; font-size: 11px; padding: 2px 8px; border-radius: 6px; font-weight: 700; margin-right: 6px;">
+                <i class="fa-solid fa-tag fa-fw"></i> {{ eje.get_tipo_display }}
+            </span>
+            {{ eje.descripcion|default:"Eje Estratégico Municipal" }}
+        </p>
+        {% if eje.responsables.all %}
+        <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px;">
+            <span class="muted" style="font-size: 12px;">Secretarías responsables:</span>
+            {% for sec in eje.responsables.all %}
+            <span class="badge" style="background: #f1f5f9; color: #334155; font-size: 11px; padding: 2px 8px; border-radius: 6px; font-weight: 600;">
+                <i class="fa-solid fa-building fa-fw"></i> {{ sec.nombre }}
+            </span>
+            {% endfor %}
+        </div>
+        {% endif %}
+    </div>
+    <div class="actions">
+        <a href="{% url 'gestion:eje_list' %}" class="btn alt">
+            <i class="fa-solid fa-arrow-left fa-fw"></i> Volver a Ejes
+        </a>
+        {% if puede_gestionar_ejes %}
+        <a href="{% url 'gestion:eje_update' eje.pk %}" class="btn alt">
+            <i class="fa-solid fa-pen fa-fw"></i> Editar Eje
+        </a>
+        {% endif %}
+        {% if puede_crear_proyecto %}
+        <a href="{% url 'gestion:proyecto_create' %}?eje={{ eje.pk }}" class="btn btn-primary">
+            <i class="fa-solid fa-plus fa-fw"></i> Nuevo Proyecto
+        </a>
+        {% endif %}
+    </div>
+</header>
+
+<div class="cards" style="margin-bottom: 22px;">
+    <div class="card card-blue">
+        <span class="card-label">Proyectos en el Eje</span>
+        <strong class="card-value">{{ kpis_eje.total }}</strong>
+        <small class="muted">Visibles según rol</small>
+    </div>
+    <div class="card card-orange">
+        <span class="card-label">En Ejecución</span>
+        <strong class="card-value">{{ kpis_eje.en_ejecucion }}</strong>
+        <small class="muted">Proyectos activos</small>
+    </div>
+    <div class="card card-green">
+        <span class="card-label">Finalizados</span>
+        <strong class="card-value">{{ kpis_eje.finalizados }}</strong>
+        <small class="muted">Concluidos</small>
+    </div>
+    <div class="card card-purple">
+        <span class="card-label">MCA Consolidado</span>
+        <strong class="card-value" style="font-size: 20px;">${{ kpis_eje.mca_total|floatformat:2 }}</strong>
+        <small class="muted">{{ kpis_eje.vencidos }} vencido(s)</small>
+    </div>
+</div>
+
+<div class="panel">
+    <h3><i class="fa-solid fa-diagram-project fa-fw"></i> Proyectos Asociados al Eje</h3>
+    {% if proyectos %}
+    <div class="table-wrap" style="overflow-x: auto; margin-top: 12px;">
+        <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
+            <thead>
+                <tr style="background: #f8fafc; text-align: left; border-bottom: 1px solid #e2e8f0;">
+                    <th style="padding: 10px;">Proyecto</th>
+                    <th style="padding: 10px;">Secretaría Responsable</th>
+                    <th style="padding: 10px;">Estado</th>
+                    <th style="padding: 10px;">Fecha Programada</th>
+                    <th style="padding: 10px;">Avance Ponderado</th>
+                    <th style="padding: 10px;">MCA Calculado</th>
+                    <th style="padding: 10px;">Acción</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for p in proyectos %}
+                <tr style="border-bottom: 1px solid #f1f5f9;">
+                    <td style="padding: 10px; font-weight: 700;">
+                        {% if p.es_prioritario_intendencia %}
+                            <i class="fa-solid fa-star" style="color: #eab308;" title="Prioritario Intendencia"></i>
+                        {% endif %}
+                        <a href="{% url 'gestion:proyecto_detail' p.pk %}" style="color: #102b4f; text-decoration: none;">{{ p.nombre }}</a>
+                    </td>
+                    <td style="padding: 10px;">{{ p.secretaria_responsable.nombre }}</td>
+                    <td style="padding: 10px;">{{ p.get_estado_display }}</td>
+                    <td style="padding: 10px;">
+                        {{ p.fecha_programada|date:"d/m/Y"|default:"—" }}
+                        {% if p.esta_vencida %}
+                            <span style="color: #dc2626; font-weight: 700; font-size: 11px;">(Vencido)</span>
+                        {% endif %}
+                    </td>
+                    <td style="padding: 10px;">{{ p.avance_ponderado }}%</td>
+                    <td style="padding: 10px; font-weight: 700;">${{ p.mca_calculado|floatformat:2 }}</td>
+                    <td style="padding: 10px;">
+                        <a href="{% url 'gestion:proyecto_detail' p.pk %}" class="btn alt" style="font-size: 12px; padding: 5px 10px;">Ver</a>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p class="muted" style="margin-top: 10px;">No hay proyectos visibles asociados a este eje.</p>
+    {% endif %}
+</div>
+{% endblock %}

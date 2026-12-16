@@ -1,0 +1,86 @@
+{% extends 'base/base_panel.html' %}
+{% load static %}
+
+{% block title %}{% if form.instance.pk %}Editar Evento{% else %}Nuevo Evento de Agenda{% endif %}{% endblock %}
+
+{% block content %}
+<header>
+    <div>
+        <h2>{% if form.instance.pk %}Editar Evento: {{ form.instance.titulo }}{% else %}Nuevo Evento de Agenda{% endif %}</h2>
+        <p>Administración de Agenda por Asesoría Técnica</p>
+    </div>
+    <div class="actions">
+        <a href="{% url 'gestion:agenda_calendar' %}" class="btn alt">
+            <i class="fa-solid fa-arrow-left fa-fw"></i> Volver a Agenda
+        </a>
+    </div>
+</header>
+
+<div class="panel" style="max-width: 780px; margin: 0 auto;">
+    <form method="post">
+        {% csrf_token %}
+        {% if form.errors %}
+        <div class="note barrio-warning" style="margin-bottom: 16px;">
+            {{ form.errors }}
+        </div>
+        {% endif %}
+
+        <div class="grid2">
+            <div class="field">
+                <label for="id_proyecto">Proyecto Vinculado <span class="req-star">*</span></label>
+                {{ form.proyecto }}
+            </div>
+            <div class="field">
+                <label for="id_estado">Estado <span class="req-star">*</span></label>
+                {{ form.estado }}
+            </div>
+        </div>
+
+        <div class="field">
+            <label for="id_titulo">Título del Evento <span class="req-star">*</span></label>
+            {{ form.titulo }}
+        </div>
+
+        <div class="field">
+            <label for="id_descripcion">Descripción / Temario</label>
+            {{ form.descripcion }}
+        </div>
+
+        <div class="grid2">
+            <div class="field">
+                <label for="id_fecha_inicio">Fecha y Hora del Evento <span class="req-star">*</span></label>
+                {{ form.fecha_inicio }}
+            </div>
+            <div class="field">
+                <label for="id_ubicacion">Ubicación / Lugar</label>
+                {{ form.ubicacion }}
+            </div>
+        </div>
+
+        <div class="field">
+            <label class="priority-toggle">
+                {{ form.requiere_intendente }}
+                <span><i class="fa-solid fa-user-tie" style="color: #0C3613;"></i> Requiere presencia del Intendente</span>
+            </label>
+        </div>
+
+        <div class="grid2">
+            <div class="field">
+                <label for="id_requiere_secretarios">Secretarios Requeridos</label>
+                {{ form.requiere_secretarios }}
+            </div>
+            <div class="field">
+                <label for="id_requiere_directores">Directores Requeridos</label>
+                {{ form.requiere_directores }}
+            </div>
+        </div>
+
+        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
+            <a href="{% url 'gestion:agenda_calendar' %}" class="btn alt">Cancelar</a>
+            <button type="submit" class="btn btn-primary">
+                <i class="fa-solid fa-floppy-disk fa-fw"></i> Guardar Evento
+            </button>
+        </div>
+    </form>
+</div>
+{% endblock %}

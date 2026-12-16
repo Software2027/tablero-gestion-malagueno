@@ -380,13 +380,14 @@
             </div>
         </div>
 
-        <!-- 1. SITUACIÓN GENERAL -->
-        <div class="section-heading">1. Situación general</div>
+        <!-- 1. RESUMEN EJECUTIVO (KPIs GLOBALES POR ROL) -->
+        <div class="section-heading">1. Resumen ejecutivo</div>
         <div class="finanzas-resumen-line">
+            Proyectos visibles: <span>{{ total_proyectos }}</span> &bull;
             Monto contractual actualizado: <span>${{ finanzas.monto_contractual_actualizado|floatformat:0 }}</span> &bull; 
-            Comprometido: <span>${{ finanzas.monto_adjudicado|floatformat:0 }}</span> &bull; 
             Devengado: <span>${{ finanzas.monto_devengado|floatformat:0 }}</span> &bull; 
             Pagado: <span>${{ finanzas.monto_pagado|floatformat:0 }}</span> &bull; 
+            Deuda flotante: <span>${{ finanzas.devengado_pendiente_pago|floatformat:0 }}</span> &bull;
             Pagos en trámite: <span>${{ finanzas.pagos_en_tramite|floatformat:0 }}</span>
         </div>
 
@@ -417,123 +418,82 @@
             </div>
         </div>
 
-        <!-- 2. SEMÁFORO Y ESTADO POR ÁREA -->
-        <div class="section-heading">2. Semáforo y estado por área</div>
+        <!-- 2. ESTADO POR EJE (AVANCE, PRESUPUESTO, SEMÁFORO) -->
+        <div class="section-heading">2. Estado por Eje</div>
         <div class="section-desc">
-            Rojo: al menos una tarea vencida. Amarillo: tareas bloqueadas o que vencen dentro de siete días. Verde: sin alertas. Gris: sin tareas registradas.
+            Consolidado por Eje Estratégico: proyectos visibles, avance ponderado promedio, presupuesto MCA, monto pagado y semáforo.
         </div>
 
         <table class="report-table">
             <thead>
                 <tr>
-                    <th style="width: 44%;">Área</th>
-                    <th style="width: 20%;">Semáforo</th>
-                    <th style="width: 8%; text-align: center;">Total</th>
-                    <th style="width: 10%; text-align: center;">Finalizados</th>
-                    <th style="width: 9%; text-align: center;">Vencidos</th>
-                    <th style="width: 9%; text-align: right;">Avance</th>
+                    <th style="width: 34%;">Eje Estratégico</th>
+                    <th style="width: 18%;">Semáforo</th>
+                    <th style="width: 10%; text-align: center;">Proyectos</th>
+                    <th style="width: 14%; text-align: right;">MCA</th>
+                    <th style="width: 14%; text-align: right;">Pagado</th>
+                    <th style="width: 10%; text-align: right;">Avance</th>
                 </tr>
             </thead>
             <tbody>
-                {% for a in matriz_areas %}
+                {% for e in matriz_ejes_pdf %}
                 <tr>
-                    <td><b>{{ a.nombre }}</b></td>
+                    <td><b>{{ e.nombre }}</b></td>
                     <td>
                         <div class="status-dot">
-                            <span class="dot dot-{{ a.sem_class }}"></span>
-                            <span class="text-{{ a.sem_class }}">{{ a.sem_label }}</span>
+                            <span class="dot dot-{{ e.sem_class }}"></span>
+                            <span class="text-{{ e.sem_class }}">{{ e.sem_label }}</span>
                         </div>
                     </td>
-                    <td style="text-align: center;">{{ a.total }}</td>
-                    <td style="text-align: center;">{{ a.finalizados }}</td>
-                    <td style="text-align: center;">{{ a.vencidos }}</td>
-                    <td style="text-align: right;">
-                        <div class="mini-progress-box" style="justify-content: flex-end;">
-                            <div class="mini-progress-track">
-                                <div class="mini-progress-fill" style="width: {{ a.avance|unlocalize }}%;"></div>
-                            </div>
-                            <span style="font-weight: 600; min-width: 24px; text-align: right;">{{ a.avance }}%</span>
-                        </div>
-                    </td>
+                    <td style="text-align: center;">{{ e.proyectos_count }}</td>
+                    <td style="text-align: right;">${{ e.mca|floatformat:0 }}</td>
+                    <td style="text-align: right;">${{ e.pagado|floatformat:0 }}</td>
+                    <td style="text-align: right;"><b>{{ e.avance }}%</b></td>
                 </tr>
+                {% empty %}
+                <tr><td colspan="6" style="text-align: center; color: #94a3b8; padding: 10px;">Sin ejes registrados.</td></tr>
                 {% endfor %}
             </tbody>
         </table>
-        <div class="footer-note">
-            Las tareas interáreas se contabilizan en cada dependencia participante. Por eso la suma por áreas puede superar el total general.
-        </div>
 
         <!-- PÁGINA 2 / SECCIONES 3, 4 Y 5 -->
         <div class="page-divider"></div>
 
-        <!-- 3. CINCO TEMAS PRIORITARIOS -->
-        <div class="section-heading">3. Cinco temas prioritarios</div>
+        <!-- 3. PROYECTOS PRIORITARIOS PARA INTENDENCIA -->
+        <div class="section-heading">3. Proyectos prioritarios para Intendencia</div>
         <div class="section-desc">
-            Tareas abiertas: primero las marcadas como prioritarias para Intendencia y luego por nivel de prioridad y fecha de vencimiento.
+            Proyectos estratégicos con validación superior obligatoria y su estado actual.
         </div>
 
         <table class="report-table">
             <thead>
                 <tr>
-                    <th style="width: 32%;">Tarea</th>
-                    <th style="width: 30%;">Área</th>
-                    <th style="width: 18%;">Responsable</th>
-                    <th style="width: 10%;">Vence</th>
-                    <th style="width: 10%;">Estado</th>
+                    <th style="width: 28%;">Proyecto</th>
+                    <th style="width: 18%;">Eje</th>
+                    <th style="width: 16%;">Secretaría</th>
+                    <th style="width: 14%;">Estado / Validación</th>
+                    <th style="width: 12%; text-align: right;">MCA</th>
+                    <th style="width: 12%; text-align: right;">Avance</th>
                 </tr>
             </thead>
             <tbody>
-                {% for t in cinco_prioritarios %}
+                {% for p in proyectos_prioritarios_pdf %}
                 <tr>
-                    <td><b>{{ t.titulo }}</b></td>
-                    <td>{{ t.area_principal.nombre }}</td>
-                    <td>{{ t.responsable_operativo|default:"—" }}</td>
-                    <td>{{ t.fecha_limite|date:"Y-m-d"|default:"—" }}</td>
-                    <td>{{ t.get_estado_display }}</td>
+                    <td><b><i class="fa-solid fa-star" style="color: #eab308;"></i> {{ p.nombre }}</b></td>
+                    <td>{{ p.eje.nombre }}</td>
+                    <td>{{ p.secretaria_responsable.codigo }}</td>
+                    <td>{{ p.get_estado_display }}</td>
+                    <td style="text-align: right;">${{ p.mca_calculado|floatformat:0 }}</td>
+                    <td style="text-align: right;">{{ p.avance_ponderado }}%</td>
                 </tr>
                 {% empty %}
-                <tr>
-                    <td colspan="5" style="text-align: center; color: #94a3b8; padding: 12px;">No hay tareas prioritarias abiertas actualmente.</td>
-                </tr>
+                <tr><td colspan="6" style="text-align: center; color: #94a3b8; padding: 10px;">Sin proyectos prioritarios visibles.</td></tr>
                 {% endfor %}
             </tbody>
         </table>
 
-        <!-- 4. CINCO PRÓXIMOS A VENCER -->
-        <div class="section-heading">4. Cinco próximos a vencer</div>
-        <div class="section-desc">
-            Tareas abiertas con fecha límite igual o posterior a hoy, ordenados por cercanía.
-        </div>
-
-        <table class="report-table">
-            <thead>
-                <tr>
-                    <th style="width: 32%;">Tarea</th>
-                    <th style="width: 30%;">Área</th>
-                    <th style="width: 18%;">Responsable</th>
-                    <th style="width: 10%;">Vence</th>
-                    <th style="width: 10%;">Estado</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for t in cinco_proximos_a_vencer %}
-                <tr>
-                    <td><b>{{ t.titulo }}</b></td>
-                    <td>{{ t.area_principal.nombre }}</td>
-                    <td>{{ t.responsable_operativo|default:"—" }}</td>
-                    <td>{{ t.fecha_limite|date:"Y-m-d"|default:"—" }}</td>
-                    <td>{{ t.get_estado_display }}</td>
-                </tr>
-                {% empty %}
-                <tr>
-                    <td colspan="5" style="text-align: center; color: #94a3b8; padding: 12px;">No hay tareas próximas a vencer en el período previsto.</td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-
-        <!-- 5. INVERSIÓN E IMPACTO POR BARRIO -->
-        <div class="section-heading">5. Inversión e impacto por barrio</div>
+        <!-- 4. MATRIZ DE INVERSIÓN POR BARRIO -->
+        <div class="section-heading">4. Matriz de inversión por Barrio</div>
         <div class="section-desc">
             Inversión asignada al barrio principal, sin duplicar tareas interáreas ni barrios adicionales. Las cantidades de beneficiarios pueden contener personas repetidas entre intervenciones.
         </div>
@@ -566,6 +526,37 @@
                 {% empty %}
                 <tr>
                     <td colspan="8" style="text-align: center; color: #94a3b8; padding: 12px;">No hay barrios con intervenciones registradas.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+
+        <!-- 5. ANEXO DE TAREAS VENCIDAS Y BLOQUEADAS -->
+        <div class="section-heading" style="margin-top: 16px;">5. Anexo de tareas vencidas y bloqueadas</div>
+        <table class="report-table">
+            <thead>
+                <tr>
+                    <th style="width: 26%;">Tarea</th>
+                    <th style="width: 20%;">Proyecto</th>
+                    <th style="width: 12%;">Secretaría</th>
+                    <th style="width: 12%;">Estado</th>
+                    <th style="width: 10%;">Fecha Prog.</th>
+                    <th style="width: 20%;">Observación / Motivo</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for t in anexo_vencidas_bloqueadas %}
+                <tr>
+                    <td><b>{{ t.titulo }}</b></td>
+                    <td>{{ t.proyecto.nombre|default:"—" }}</td>
+                    <td>{{ t.area_principal.codigo }}</td>
+                    <td style="color: #dc2626; font-weight: 700;">{{ t.get_estado_display }}{% if t.esta_vencida %} (Vencida){% endif %}</td>
+                    <td>{{ t.fecha_limite|date:"d/m/Y"|default:"—" }}</td>
+                    <td>{{ t.observaciones|default:"—"|truncatechars:80 }}</td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="6" style="text-align: center; color: #16a34a; padding: 10px;">Sin tareas vencidas ni bloqueadas.</td>
                 </tr>
                 {% endfor %}
             </tbody>

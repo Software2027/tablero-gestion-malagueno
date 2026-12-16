@@ -1,0 +1,23 @@
+{% extends 'base/base_panel.html' %}
+
+{% block title %}Acceso Restringido{% endblock %}
+
+{% block content %}
+<div class="panel" style="max-width: 640px; margin: 30px auto; text-align: center; padding: 32px 24px; border-top: 4px solid #dc2626;">
+    <div style="font-size: 40px; color: #dc2626; margin-bottom: 12px;">
+        <i class="fa-solid fa-shield-halved"></i>
+    </div>
+    <h2 style="margin: 0 0 8px 0; color: #102b4f;">Acceso Restringido</h2>
+    <p class="muted" style="font-size: 14px; margin-bottom: 22px;">
+        {{ mensaje_error|default:"No tiene permisos suficientes para acceder o modificar este recurso." }}
+    </p>
+    <div style="display: flex; justify-content: center; gap: 10px; flex-wrap: wrap;">
+        <a href="javascript:history.back()" class="btn alt">
+            <i class="fa-solid fa-arrow-left fa-fw"></i> Volver atrás
+        </a>
+        <a href="{% url 'panel_ejecutivo' %}" class="btn btn-primary">
+            <i class="fa-solid fa-house fa-fw"></i> Ir al Panel Ejecutivo
+        </a>
+    </div>
+</div>
+{% endblock %}

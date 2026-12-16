@@ -1,0 +1,346 @@
+{% extends 'base/base_panel.html' %}
+{% load static %}
+
+{% block title %}Agenda Municipal{% endblock %}
+
+{% block extra_css %}
+<link href="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.11/index.global.min.css" rel="stylesheet">
+<style>
+    .agenda-modal-backdrop {
+        display: none;
+        position: fixed;
+        inset: 0;
+        background: rgba(15, 23, 42, 0.55);
+        backdrop-filter: blur(2px);
+        z-index: 1200;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+    }
+    .agenda-modal-card {
+        background: #ffffff;
+        border-radius: 14px;
+        max-width: 560px;
+        width: 100%;
+        padding: 22px 24px;
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
+        border: 1px solid #e2e8f0;
+    }
+    .agenda-layout-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 2.3fr) minmax(290px, 1fr);
+        gap: 20px;
+        align-items: start;
+    }
+    @media (max-width: 1024px) {
+        .agenda-layout-grid {
+            grid-template-columns: 1fr;
+        }
+    }
+    .agenda-leyenda {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-bottom: 14px;
+        padding-bottom: 12px;
+        border-bottom: 1px solid #f1f5f9;
+    }
+    .leyenda-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11.5px;
+        font-weight: 600;
+        color: #334155;
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        padding: 4px 10px;
+        border-radius: 999px;
+    }
+    .leyenda-dot {
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        display: inline-block;
+    }
+    /* Estilizado FullCalendar integrado al panel */
+    #agendaCalendar .fc-toolbar-title {
+        font-size: 1.15rem;
+        font-weight: 800;
+        color: #0f172a;
+        text-transform: capitalize;
+    }
+    #agendaCalendar .fc-button-primary {
+        background: #ffffff;
+        color: #1e293b;
+        border: 1px solid #cbd5e1;
+        font-size: 12.5px;
+        font-weight: 600;
+        padding: 6px 12px;
+        border-radius: 8px;
+        box-shadow: none;
+        text-transform: capitalize;
+    }
+    #agendaCalendar .fc-button-primary:hover {
+        background: #f1f5f9;
+        color: #0f172a;
+        border-color: #94a3b8;
+    }
+    #agendaCalendar .fc-button-primary.fc-button-active,
+    #agendaCalendar .fc-today-button:disabled {
+        background: #14532d;
+        color: #ffffff;
+        border-color: #14532d;
+        opacity: 1;
+    }
+    #agendaCalendar .fc-col-header-cell {
+        background: #f8fafc;
+        padding: 8px 0;
+        font-size: 12px;
+        font-weight: 700;
+        color: #475569;
+        text-transform: uppercase;
+    }
+    #agendaCalendar .fc-day-today {
+        background: #f0fdf4 !important;
+    }
+    #agendaCalendar .fc-event {
+        border-radius: 6px;
+        padding: 2px 5px;
+        font-size: 11.5px;
+        font-weight: 600;
+        border: none;
+        cursor: pointer;
+    }
+    .evento-item-card {
+        display: flex;
+        gap: 12px;
+        align-items: flex-start;
+        padding: 10px 12px;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        background: #ffffff;
+        transition: border-color .15s, box-shadow .15s;
+    }
+    .evento-item-card:hover {
+        border-color: #cbd5e1;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+    }
+    .fecha-almanaque {
+        min-width: 44px;
+        text-align: center;
+        border-radius: 8px;
+        background: #f0fdf4;
+        border: 1px solid #bbf7d0;
+        padding: 4px 6px;
+        line-height: 1.1;
+    }
+    .fecha-almanaque .dia {
+        display: block;
+        font-size: 16px;
+        font-weight: 800;
+        color: #15803d;
+    }
+    .fecha-almanaque .mes {
+        display: block;
+        font-size: 10px;
+        font-weight: 700;
+        text-transform: uppercase;
+        color: #166534;
+    }
+    .plan-tabs {
+        display: flex;
+        gap: 6px;
+        margin-bottom: 12px;
+        background: #f1f5f9;
+        padding: 4px;
+        border-radius: 8px;
+    }
+    .plan-tab-btn {
+        flex: 1;
+        border: none;
+        background: transparent;
+        padding: 6px 10px;
+        border-radius: 6px;
+        font-size: 12px;
+        font-weight: 700;
+        color: #475569;
+        cursor: pointer;
+    }
+    .plan-tab-btn.active {
+        background: #ffffff;
+        color: #0f172a;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<header>
+    <div>
+        <h2>Agenda Institucional de Gestión</h2>
+        <p>
+            {% if es_intendencia_agenda %}
+                Eventos planificados que requieren la asistencia de Intendencia
+            {% else %}
+                Eventos planificados para tu área y fechas límite de tus proyectos y tareas
+            {% endif %}
+        </p>
+    </div>
+    <div class="actions">
+        <a href="{% url 'gestion:agenda_list' %}" class="btn alt">
+            <i class="fa-solid fa-list fa-fw"></i> Vista de Lista
+        </a>
+        {% if puede_gestionar_agenda %}
+        <a href="{% url 'gestion:evento_create' %}" class="btn btn-primary">
+            <i class="fa-solid fa-calendar-plus fa-fw"></i> Nuevo Evento
+        </a>
+        {% endif %}
+    </div>
+</header>
+
+<div class="agenda-layout-grid">
+    <!-- CALENDARIO PRINCIPAL -->
+    <div class="panel">
+        <div class="agenda-leyenda">
+            <span class="leyenda-chip"><span class="leyenda-dot" style="background: #338c33;"></span> Evento Programado</span>
+            <span class="leyenda-chip"><span class="leyenda-dot" style="background: #0284c7;"></span> Realizado</span>
+            <span class="leyenda-chip"><span class="leyenda-dot" style="background: #d97706;"></span> Reprogramado</span>
+            {% if not es_intendencia_agenda %}
+            <span class="leyenda-chip"><span class="leyenda-dot" style="background: #64748b;"></span> Proyecto Planificado</span>
+            <span class="leyenda-chip"><span class="leyenda-dot" style="background: #16a34a;"></span> Cierre Real (100%)</span>
+            <span class="leyenda-chip"><span class="leyenda-dot" style="background: #7c3aed;"></span> Tarea Planificada</span>
+            <span class="leyenda-chip"><span class="leyenda-dot" style="background: #dc2626;"></span> Tarea Vencida</span>
+            {% endif %}
+        </div>
+        <div id="agendaCalendar" data-api-url="{% url 'gestion:agenda_api_eventos' %}"></div>
+    </div>
+
+    <!-- COLUMNA LATERAL: PRÓXIMOS EVENTOS Y PLANIFICACIÓN -->
+    <div style="display: flex; flex-direction: column; gap: 16px;">
+        <div class="panel">
+            <h3 style="margin-bottom: 10px;">
+                <i class="fa-solid fa-calendar-check fa-fw" style="color: #15803d;"></i>
+                {% if es_intendencia_agenda %}Mis Próximos Eventos{% else %}Próximos Eventos{% endif %}
+            </h3>
+            {% if proximos_eventos %}
+            <div style="display: flex; flex-direction: column; gap: 8px; max-height: 280px; overflow-y: auto;">
+                {% for ev in proximos_eventos %}
+                <div class="evento-item-card">
+                    <div class="fecha-almanaque">
+                        <span class="dia">{{ ev.fecha_inicio|date:"d" }}</span>
+                        <span class="mes">{{ ev.fecha_inicio|date:"M" }}</span>
+                    </div>
+                    <div style="min-width: 0; flex: 1;">
+                        <div style="font-size: 13px; font-weight: 700; color: #0f172a;">{{ ev.titulo }}</div>
+                        <div class="muted" style="font-size: 11.5px; margin-top: 2px;">
+                            <i class="fa-regular fa-clock fa-fw"></i> {{ ev.fecha_inicio|date:"H:i" }}–{{ ev.fecha_fin|date:"H:i" }}
+                            {% if ev.ubicacion %} · {{ ev.ubicacion }}{% endif %}
+                        </div>
+                        <div style="font-size: 11px; color: #475569; margin-top: 2px;">{{ ev.proyecto.nombre }}</div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p class="muted" style="font-size: 12.5px; margin: 0;">No tenés próximos eventos programados.</p>
+            {% endif %}
+        </div>
+
+        {% if not es_intendencia_agenda %}
+        <div class="panel">
+            <h3 style="margin-bottom: 4px;"><i class="fa-solid fa-flag-checkered fa-fw" style="color: #d97706;"></i> Fechas de Planificación</h3>
+            <p class="muted" style="font-size: 11.5px; margin-bottom: 10px;">
+                Vencimientos planificados de tus proyectos y tareas activas.
+            </p>
+
+            <div class="plan-tabs">
+                <button type="button" class="plan-tab-btn active" data-plan-tab="proyectos">
+                    Proyectos ({{ proyectos_programados|length }})
+                </button>
+                <button type="button" class="plan-tab-btn" data-plan-tab="tareas">
+                    Tareas ({{ tareas_programadas|length }})
+                </button>
+            </div>
+
+            <div id="planTabProyectos" style="display: flex; flex-direction: column; gap: 8px; max-height: 300px; overflow-y: auto;">
+                {% for p in proyectos_programados %}
+                <a href="{% url 'gestion:proyecto_detail' p.pk %}" style="text-decoration: none; border: 1px solid #e2e8f0; border-left: 4px solid {% if p.esta_vencida %}#dc2626{% else %}#64748b{% endif %}; border-radius: 8px; padding: 9px 11px; background: #f8fafc; display: block;">
+                    <div style="font-size: 12.5px; font-weight: 700; color: #102b4f;">{{ p.nombre }}</div>
+                    <div style="font-size: 11.5px; color: #475569; margin-top: 2px;">
+                        <i class="fa-regular fa-calendar fa-fw"></i> {{ p.fecha_programada|date:"d/m/Y" }} · {{ p.secretaria_responsable.codigo }}
+                        {% if p.esta_vencida %}<span style="color: #dc2626; font-weight: 700;">(Vencido)</span>{% endif %}
+                    </div>
+                </a>
+                {% empty %}
+                <p class="muted" style="font-size: 12.5px;">No hay proyectos visibles con fecha programada.</p>
+                {% endfor %}
+            </div>
+
+            <div id="planTabTareas" style="display: none; flex-direction: column; gap: 8px; max-height: 300px; overflow-y: auto;">
+                {% for t in tareas_programadas %}
+                <a href="{% url 'tarea_seguimiento' t.pk %}" style="text-decoration: none; border: 1px solid #e2e8f0; border-left: 4px solid {% if t.esta_vencida %}#dc2626{% else %}#7c3aed{% endif %}; border-radius: 8px; padding: 9px 11px; background: #f8fafc; display: block;">
+                    <div style="font-size: 12.5px; font-weight: 700; color: #102b4f;">{{ t.titulo }}</div>
+                    <div style="font-size: 11.5px; color: #475569; margin-top: 2px;">
+                        <i class="fa-regular fa-calendar fa-fw"></i> {{ t.fecha_limite|date:"d/m/Y" }} · {{ t.porcentaje_general }}%
+                        {% if t.esta_vencida %}<span style="color: #dc2626; font-weight: 700;">(Vencida)</span>{% endif %}
+                    </div>
+                </a>
+                {% empty %}
+                <p class="muted" style="font-size: 12.5px;">No hay tareas activas con fecha límite.</p>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+<!-- MODAL DETALLE DE EVENTO -->
+<div id="eventoDetalleModal" class="agenda-modal-backdrop">
+    <div class="agenda-modal-card">
+        <div style="display: flex; justify-content: space-between; align-items: start; gap: 10px; border-bottom: 1px solid #e2e8f0; padding-bottom: 10px; margin-bottom: 14px;">
+            <div>
+                <h3 id="evModalTitle" style="margin: 0; font-size: 17px; color: #102b4f;">Evento</h3>
+                <span id="evModalEstado" class="pill" style="margin-top: 6px; display: inline-block; font-size: 11px;">Estado</span>
+            </div>
+            <button type="button" id="eventoModalClose" class="btn alt" style="padding: 5px 10px;">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </div>
+
+        <div style="font-size: 13px; color: #334155; display: flex; flex-direction: column; gap: 8px;">
+            <div><b>Proyecto:</b> <span id="evModalProyecto">—</span></div>
+            <div><b>Fecha / Horario:</b> <span id="evModalHorario">—</span></div>
+            <div><b>Ubicación / Área:</b> <span id="evModalUbicacion">—</span></div>
+            <div><b>Descripción:</b> <span id="evModalDescripcion">—</span></div>
+            <div>
+                <b>Participantes requeridos:</b>
+                <ul id="evModalParticipantes" style="margin: 4px 0 0 18px; font-size: 12.5px;"></ul>
+            </div>
+        </div>
+
+        <div style="display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 18px; padding-top: 12px; border-top: 1px solid #e2e8f0;">
+            <a id="evModalLinkProyecto" href="#" class="btn alt" style="font-size: 12px;">
+                <i class="fa-solid fa-diagram-project fa-fw"></i> <span id="evModalLinkLabel">Ver proyecto</span>
+            </a>
+            <a id="evModalBtnPlanificar" href="#" class="btn btn-primary" style="display: none; font-size: 12px;">
+                <i class="fa-solid fa-calendar-plus fa-fw"></i> Planificar evento de cierre
+            </a>
+            <a id="evModalBtnEditar" href="#" class="btn btn-primary" style="display: none; font-size: 12px;">
+                <i class="fa-solid fa-pen fa-fw"></i> Editar
+            </a>
+            <form id="evModalFormEliminar" method="post" action="#" style="display: none;" onsubmit="return confirm('¿Eliminar este evento de la Agenda?');">
+                {% csrf_token %}
+                <button type="submit" class="btn alt" style="font-size: 12px; color: #991b1b; border-color: #fecaca;">
+                    <i class="fa-solid fa-trash fa-fw"></i> Eliminar
+                </button>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.11/index.global.min.js"></script>
+<script src="{% static 'js/gestion/agenda_calendar.js' %}?v=2.0"></script>
+{% endblock %}

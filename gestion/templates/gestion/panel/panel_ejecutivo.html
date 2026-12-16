@@ -1,0 +1,174 @@
+{% extends 'base/base_panel.html' %}
+{% load static %}
+
+{% block title %}Panel Ejecutivo{% endblock %}
+
+{% block content %}
+<header>
+    <div>
+        <h2>Panel Ejecutivo de Control de Gestión</h2>
+        <p>Vista operativa de Proyectos y Tareas por estado y articulaciones compartidas</p>
+    </div>
+    <div class="actions">
+        {% if puede_crear_proyecto %}
+        <a href="{% url 'gestion:proyecto_create' %}" class="btn alt">
+            <i class="fa-solid fa-diagram-project fa-fw"></i> Nuevo proyecto
+        </a>
+        {% endif %}
+        <a href="{% url 'tareas_lista' %}" class="btn alt">
+            <i class="fa-solid fa-list-check fa-fw"></i> Ver tareas
+        </a>
+        {% if puede_crear_tarea %}
+        <a href="{% url 'tarea_crear' %}" class="btn btn-primary" id="nuevo">
+            <i class="fa-solid fa-plus fa-fw"></i> Nueva tarea
+        </a>
+        {% endif %}
+    </div>
+</header>
+
+<!-- RESUMEN RÁPIDO POR COLORES -->
+<div class="cards" style="margin-bottom: 22px;">
+    <div class="card card-blue">
+        <span class="card-label"><i class="fa-solid fa-diagram-project fa-fw"></i> Proyectos Visibles</span>
+        <strong class="card-value">{{ total_proyectos_visibles }}</strong>
+        <small class="muted">Agrupados por estado operativo</small>
+    </div>
+    <div class="card card-green">
+        <span class="card-label"><i class="fa-solid fa-list-check fa-fw"></i> Tareas Activas</span>
+        <strong class="card-value">{{ kpis.total }}</strong>
+        <small class="muted">{{ kpis.en_ejecucion }} en ejecución · {{ kpis.finalizadas }} finalizadas</small>
+    </div>
+    <div class="card card-orange">
+        <span class="card-label"><i class="fa-solid fa-triangle-exclamation fa-fw"></i> Alertas / Vencidas</span>
+        <strong class="card-value" style="color: #dc2626;">{{ kpis.vencidas }}</strong>
+        <small class="muted">{{ kpis.bloqueadas }} bloqueadas · {{ kpis.para_validar }} por validar</small>
+    </div>
+    <div class="card card-purple">
+        <span class="card-label"><i class="fa-solid fa-handshake fa-fw"></i> Compartidos</span>
+        <strong class="card-value" style="color: #0d9488;">{{ proyectos_compartidos|length }} / {{ tareas_compartidas|length }}</strong>
+        <small class="muted">Proyectos / Tareas colaborativas</small>
+    </div>
+</div>
+
+<!-- PROYECTOS POR ESTADO -->
+<div class="panel" style="margin-bottom: 22px;">
+    <h3 style="margin-bottom: 14px;">
+        <span><i class="fa-solid fa-diagram-project fa-fw" style="color: var(--color-primary);"></i> Proyectos por Estado</span>
+        <a href="{% url 'gestion:proyecto_list' %}" class="btn alt" style="font-size: 12px; padding: 5px 12px;">Ver todos</a>
+    </h3>
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px;">
+        {% for grupo in proyectos_por_estado %}
+        <div style="border: 1px solid #e2e8f0; border-top: 4px solid {{ grupo.color_hex }}; background: {{ grupo.color_bg }}; border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px;">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+                <strong style="font-size: 13px; color: {{ grupo.color_hex }};">
+                    <i class="fa-solid {{ grupo.icono }} fa-fw"></i> {{ grupo.nombre }}
+                </strong>
+                <span style="background: {{ grupo.color_hex }}; color: #fff; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px;">
+                    {{ grupo.total }}
+                </span>
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 8px;">
+                {% for p in grupo.items %}
+                <a href="{% url 'gestion:proyecto_detail' p.pk %}" style="text-decoration: none; background: #ffffff; border: 1px solid #e2e8f0; border-left: 3px solid {{ grupo.color_hex }}; border-radius: 8px; padding: 8px 10px; display: block;">
+                    <div style="font-size: 12.5px; font-weight: 700; color: #102b4f;">
+                        {% if p.es_prioritario_intendencia %}<i class="fa-solid fa-star" style="color: #eab308;"></i> {% endif %}{{ p.nombre }}
+                    </div>
+                    <div class="muted" style="font-size: 11px; margin-top: 2px;">
+                        {{ p.secretaria_responsable.codigo }} · {{ p.avance_ponderado }}%
+                    </div>
+                </a>
+                {% empty %}
+                <div class="muted" style="font-size: 12px; font-style: italic;">Sin proyectos</div>
+                {% endfor %}
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+
+<!-- TAREAS POR ESTADO -->
+<div class="panel" style="margin-bottom: 22px;">
+    <h3 style="margin-bottom: 14px;">
+        <span><i class="fa-solid fa-list-check fa-fw" style="color: var(--blue);"></i> Tareas por Estado</span>
+        <a href="{% url 'tareas_lista' %}" class="btn alt" style="font-size: 12px; padding: 5px 12px;">Ver todas</a>
+    </h3>
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px;">
+        {% for grupo in tareas_por_estado %}
+        <div style="border: 1px solid #e2e8f0; border-top: 4px solid {{ grupo.color_hex }}; background: {{ grupo.color_bg }}; border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px;">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+                <strong style="font-size: 13px; color: {{ grupo.color_hex }};">
+                    <i class="fa-solid {{ grupo.icono }} fa-fw"></i> {{ grupo.nombre }}
+                </strong>
+                <span style="background: {{ grupo.color_hex }}; color: #fff; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px;">
+                    {{ grupo.total }}
+                </span>
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 8px;">
+                {% for t in grupo.items %}
+                <a href="{% url 'tarea_seguimiento' t.pk %}" style="text-decoration: none; background: #ffffff; border: 1px solid #e2e8f0; border-left: 3px solid {{ grupo.color_hex }}; border-radius: 8px; padding: 8px 10px; display: block;">
+                    <div style="font-size: 12.5px; font-weight: 700; color: #102b4f;">
+                        {% if t.esta_vencida %}<i class="fa-solid fa-triangle-exclamation" style="color: #dc2626;" title="Vencida"></i> {% endif %}{{ t.titulo }}
+                    </div>
+                    <div class="muted" style="font-size: 11px; margin-top: 2px;">
+                        {{ t.area_principal.codigo }}{% if t.direccion %} · {{ t.direccion.nombre|truncatechars:24 }}{% endif %} · {{ t.porcentaje_general }}%
+                    </div>
+                </a>
+                {% empty %}
+                <div class="muted" style="font-size: 12px; font-style: italic;">Sin tareas</div>
+                {% endfor %}
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+
+<!-- PROYECTOS Y TAREAS COMPARTIDOS / COLABORATIVOS -->
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 20px;">
+    <div class="panel" style="border-top: 4px solid #0d9488;">
+        <h3 style="margin-bottom: 12px;">
+            <span><i class="fa-solid fa-people-group fa-fw" style="color: #0d9488;"></i> Proyectos Compartidos y en Supervisión</span>
+        </h3>
+        <div style="display: flex; flex-direction: column; gap: 10px;">
+            {% for p in proyectos_compartidos %}
+            <a href="{% url 'gestion:proyecto_detail' p.pk %}" style="text-decoration: none; border: 1px solid #ccfbf1; background: #f0fdfa; border-left: 4px solid #0d9488; border-radius: 10px; padding: 10px 12px; display: block;">
+                <div style="display: flex; justify-content: space-between; gap: 8px; align-items: center;">
+                    <b style="font-size: 13px; color: #134e4a;">
+                        {% if es_secretaria and sec_usuario_id and p.secretaria_responsable_id != sec_usuario_id %}
+                        <span class="badge" style="background: #0284c7; color: #fff; font-size: 10px; padding: 2px 6px; border-radius: 4px; margin-right: 4px;">SUPERVISIÓN</span>
+                        {% endif %}
+                        {{ p.nombre }}
+                    </b>
+                    <span class="badge" style="background: #0d9488; color: #fff; font-size: 10px; padding: 2px 7px; border-radius: 999px;">{{ p.get_estado_display }}</span>
+                </div>
+                <div class="muted" style="font-size: 11.5px; margin-top: 4px;">
+                    Resp.: {{ p.secretaria_responsable.codigo }} · Intervienen {{ p.direcciones_intervinientes.count }} dep.
+                </div>
+            </a>
+            {% empty %}
+            <p class="muted">No hay proyectos compartidos visibles en este momento.</p>
+            {% endfor %}
+        </div>
+    </div>
+
+    <div class="panel" style="border-top: 4px solid #0284c7;">
+        <h3 style="margin-bottom: 12px;">
+            <span><i class="fa-solid fa-handshake fa-fw" style="color: #0284c7;"></i> Tareas Colaborativas (es_otra / Interáreas)</span>
+        </h3>
+        <div style="display: flex; flex-direction: column; gap: 10px;">
+            {% for t in tareas_compartidas %}
+            <a href="{% url 'tarea_seguimiento' t.pk %}" style="text-decoration: none; border: 1px solid #bae6fd; background: #f0f9ff; border-left: 4px solid #0284c7; border-radius: 10px; padding: 10px 12px; display: block;">
+                <div style="display: flex; justify-content: space-between; gap: 8px;">
+                    <b style="font-size: 13px; color: #0c4a6e;">{{ t.titulo }}</b>
+                    <span class="badge" style="background: #0284c7; color: #fff; font-size: 10px; padding: 2px 7px; border-radius: 999px;">{{ t.get_estado_display }}</span>
+                </div>
+                <div class="muted" style="font-size: 11.5px; margin-top: 4px;">
+                    Titular: {{ t.area_principal.codigo }} · Colaboradores: {{ t.direcciones_invitadas.count }} dep.
+                </div>
+            </a>
+            {% empty %}
+            <p class="muted">No hay tareas compartidas visibles en este momento.</p>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+{% endblock %}

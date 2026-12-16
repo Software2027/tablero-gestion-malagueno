@@ -1,0 +1,515 @@
+{% extends 'base/base_panel.html' %}
+{% load static %}
+
+{% block title %}Proyecto · {{ proyecto.nombre }}{% endblock %}
+
+{% block content %}
+<style>
+    .proyecto-kpis-grid {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 14px;
+        margin-bottom: 20px;
+    }
+    .proyecto-kpis-grid .card {
+        margin: 0;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+    }
+    .card.card-semaforo::before {
+        background: var(--semaforo-color, #94a3b8) !important;
+    }
+    @media (max-width: 1280px) {
+        .proyecto-kpis-grid {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+    }
+    @media (max-width: 768px) {
+        .proyecto-kpis-grid {
+            grid-template-columns: 1fr;
+        }
+    }
+    .badge-estado {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 3px 10px;
+        border-radius: 999px;
+        font-size: 11.5px;
+        font-weight: 700;
+        vertical-align: middle;
+    }
+    .badge-estado-PLANIFICADO { background: #f1f5f9; color: #475569; }
+    .badge-estado-EN_EJECUCION { background: #dbeafe; color: #1d4ed8; }
+    .badge-estado-BLOQUEADO { background: #fee2e2; color: #b91c1c; }
+    .badge-estado-PARA_VALIDAR { background: #ede9fe; color: #6d28d9; }
+    .badge-estado-FINALIZADO { background: #dcfce7; color: #15803d; }
+    .badge-estado-CANCELADO { background: #f3f4f6; color: #6b7280; }
+    .badge-colaborador {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 3px 10px;
+        border-radius: 999px;
+        font-size: 11.5px;
+        font-weight: 700;
+        background: #e0f2fe;
+        color: #0369a1;
+        border: 1px solid #bae6fd;
+        vertical-align: middle;
+    }
+    .progreso-mini {
+        width: 100%;
+        height: 6px;
+        background: #e2e8f0;
+        border-radius: 999px;
+        overflow: hidden;
+        margin-top: 6px;
+    }
+    .progreso-mini > div {
+        height: 100%;
+        background: #7c3aed;
+        border-radius: 999px;
+    }
+    .fin-barra {
+        display: flex;
+        width: 100%;
+        height: 10px;
+        border-radius: 999px;
+        overflow: hidden;
+        background: #f1f5f9;
+        margin: 10px 0 12px 0;
+    }
+    .fin-seg-propio { background: #16a34a; }
+    .fin-seg-mixto { background: #2563eb; }
+    .fin-seg-provincial { background: #d97706; }
+    .fin-leyenda {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 16px;
+        font-size: 13px;
+        color: #334155;
+    }
+    .fin-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+    }
+    .fin-dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        display: inline-block;
+    }
+    .area-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 10px;
+        border-radius: 8px;
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        font-size: 12.5px;
+        color: #1e293b;
+        font-weight: 600;
+    }
+    .fila-tarea-ajena {
+        background: #fafafa;
+        color: #64748b;
+    }
+</style>
+
+<header>
+    <div>
+        <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 4px;">
+            <h2 style="margin: 0;">
+                {% if proyecto.es_prioritario_intendencia %}
+                    <i class="fa-solid fa-star" style="color: #eab308;" title="Prioritario para Intendencia"></i>
+                {% endif %}
+                {{ proyecto.nombre }}
+            </h2>
+            <span class="badge-estado badge-estado-{{ proyecto.estado }}">
+                {{ proyecto.get_estado_display }}
+            </span>
+            {% if es_colaborador_proyecto %}
+            <span class="badge-colaborador" title="Podés operar únicamente en las tareas asignadas o colaborativas de tu área">
+                <i class="fa-solid fa-users-viewfinder fa-fw"></i> Modo Colaborador
+            </span>
+            {% endif %}
+        </div>
+        <p style="margin: 0; font-size: 13px; color: #475569;">
+            <span><i class="fa-solid fa-compass fa-fw" style="color: #64748b;"></i> Eje: <b>{{ proyecto.eje.nombre }}</b></span>
+            <span style="margin: 0 8px; color: #cbd5e1;">|</span>
+            <span><i class="fa-solid fa-building-columns fa-fw" style="color: #64748b;"></i> Secretaría: <b>{{ proyecto.secretaria_responsable.nombre }}</b></span>
+            <span style="margin: 0 8px; color: #cbd5e1;">|</span>
+            <span><i class="fa-regular fa-calendar-check fa-fw" style="color: #64748b;"></i> Fecha programada: <b>{{ proyecto.fecha_programada|date:"d/m/Y"|default:"Sin definir" }}</b></span>
+        </p>
+    </div>
+    <div class="actions">
+        <a href="{% url 'gestion:proyecto_list' %}" class="btn alt">
+            <i class="fa-solid fa-arrow-left fa-fw"></i> Volver a Proyectos
+        </a>
+        {% if puede_editar %}
+        <a href="{% url 'gestion:proyecto_update' proyecto.pk %}" class="btn btn-primary">
+            <i class="fa-solid fa-pen fa-fw"></i> Editar Proyecto
+        </a>
+        {% endif %}
+    </div>
+</header>
+
+<!-- RESUMEN KPIs FINANCIEROS Y SEMÁFORO DEL PROYECTO (5 COLUMNAS PAREJAS) -->
+<div class="proyecto-kpis-grid">
+    <div class="card card-green">
+        <span class="card-label">MCA Calculado</span>
+        <strong class="card-value" style="font-size: 19px;">${{ proyecto.mca_calculado|floatformat:2 }}</strong>
+        <small class="muted">Base: ${{ proyecto.monto_base|floatformat:2 }} | Amp: +${{ proyecto.total_ampliaciones|floatformat:2 }} | Rec: ${{ proyecto.total_reconducciones|floatformat:2 }}</small>
+    </div>
+
+    <div class="card card-blue">
+        <span class="card-label">Ejecutado / Pagado</span>
+        <strong class="card-value" style="font-size: 19px;">${{ proyecto.total_devengado|floatformat:2 }}</strong>
+        <small class="muted">Pagado: ${{ proyecto.total_pagado|floatformat:2 }} ({{ proyecto.porcentaje_avance_financiero }}%)</small>
+    </div>
+
+    <div class="card card-orange">
+        <span class="card-label">Deuda Flotante</span>
+        <strong class="card-value" style="font-size: 19px;">${{ proyecto.deuda_flotante|floatformat:2 }}</strong>
+        <small class="muted">{{ semaforo_proyecto.pct_deuda_flotante }}% del devengado</small>
+    </div>
+
+    <div class="card card-purple">
+        <span class="card-label">Avance Ponderado</span>
+        <div>
+            <strong class="card-value" style="font-size: 20px;">{{ proyecto.avance_ponderado }}%</strong>
+            <div class="progreso-mini">
+                <div style="width: {{ proyecto.avance_ponderado }}%;"></div>
+            </div>
+        </div>
+        <small class="muted" style="margin-top: 4px;">Sobre {{ tareas|length }} tarea(s) activas</small>
+    </div>
+
+    <div class="card card-semaforo" style="--semaforo-color: {{ semaforo_proyecto.color_hex }}; background: linear-gradient(180deg, {{ semaforo_proyecto.color_bg }} 0%, #ffffff 70%);">
+        <span class="card-label">Semáforo de Salud</span>
+        <strong class="card-value" style="font-size: 18px; color: {{ semaforo_proyecto.color_hex }}; display: flex; align-items: center; gap: 7px;">
+            <span style="width: 10px; height: 10px; border-radius: 50%; background: {{ semaforo_proyecto.color_hex }}; display: inline-block; flex-shrink: 0;"></span>
+            {{ semaforo_proyecto.estado }}
+        </strong>
+        <small class="muted">{{ semaforo_proyecto.mensaje }}</small>
+    </div>
+</div>
+
+<!-- AVISO DE CIERRE OPERATIVO -->
+{% if proyecto.todas_tareas_finalizadas %}
+<div class="panel" style="margin-bottom: 20px; border-left: 4px solid #338c33; background: #f0fdf4; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+    <div>
+        <strong style="color: #166534; font-size: 14px;">
+            <i class="fa-solid fa-circle-check fa-fw"></i> Todas las tareas del proyecto están finalizadas
+        </strong>
+        <div class="muted" style="font-size: 12.5px; margin-top: 2px;">
+            Fecha límite planificada: <b>{{ proyecto.fecha_programada|date:"d/m/Y"|default:"—" }}</b> ·
+            Fecha real de finalización: <b>{{ proyecto.fecha_finalizacion_real_calculada|date:"d/m/Y"|default:"—" }}</b>
+        </div>
+    </div>
+    {% if puede_gestionar_agenda and proyecto.estado == 'FINALIZADO' and not tiene_evento_agenda %}
+    <a href="{% url 'gestion:evento_create' %}?proyecto={{ proyecto.pk }}" class="btn btn-primary" style="font-size: 12px;">
+        <i class="fa-solid fa-calendar-plus fa-fw"></i> Planificar evento en Agenda
+    </a>
+    {% endif %}
+</div>
+{% endif %}
+
+<!-- COMPOSICIÓN DEL FINANCIAMIENTO -->
+{% if proyecto.total_financiamiento > 0 %}
+<div class="panel" style="margin-bottom: 20px;">
+    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+        <h3 style="margin: 0;"><i class="fa-solid fa-hand-holding-dollar fa-fw" style="color: var(--color-primary);"></i> Composición del Financiamiento</h3>
+        <strong style="font-size: 15px; color: #0f172a;">Total: ${{ proyecto.total_financiamiento|floatformat:2 }}</strong>
+    </div>
+
+    <div class="fin-barra" title="Propio {{ pct_fin_propio }}% | Mixto {{ pct_fin_mixto }}% | Provincial {{ pct_fin_provincial }}%">
+        {% if pct_fin_propio > 0 %}<div class="fin-seg-propio" style="width: {{ pct_fin_propio }}%;"></div>{% endif %}
+        {% if pct_fin_mixto > 0 %}<div class="fin-seg-mixto" style="width: {{ pct_fin_mixto }}%;"></div>{% endif %}
+        {% if pct_fin_provincial > 0 %}<div class="fin-seg-provincial" style="width: {{ pct_fin_provincial }}%;"></div>{% endif %}
+    </div>
+
+    <div class="fin-leyenda">
+        <span class="fin-item"><span class="fin-dot fin-seg-propio"></span> Propio: <b>${{ proyecto.monto_financiamiento_propio|floatformat:2 }}</b> <small class="muted">({{ pct_fin_propio }}%)</small></span>
+        <span class="fin-item"><span class="fin-dot fin-seg-mixto"></span> Mixto: <b>${{ proyecto.monto_financiamiento_mixto|floatformat:2 }}</b> <small class="muted">({{ pct_fin_mixto }}%)</small></span>
+        <span class="fin-item"><span class="fin-dot fin-seg-provincial"></span> Provincial: <b>${{ proyecto.monto_financiamiento_provincial|floatformat:2 }}</b> <small class="muted">({{ pct_fin_provincial }}%)</small></span>
+    </div>
+
+    {% if proyecto.concepto_financiamiento %}
+    <div class="muted" style="font-size: 12.5px; margin-top: 8px; padding-top: 8px; border-top: 1px solid #f1f5f9;">
+        <b>Concepto Mixto / Provincial:</b> {{ proyecto.concepto_financiamiento }}
+    </div>
+    {% endif %}
+</div>
+{% endif %}
+
+<!-- BARRA DE ACCIONES DE FLUJO (SOLO SI HAY ACCIONES HABILITADAS) -->
+{% if proyecto.estado != 'FINALIZADO' %}
+{% if puede_validar or puede_marcar_prioritario and proyecto.estado != 'PARA_VALIDAR' or puede_editar and proyecto.estado != 'PARA_VALIDAR' or puede_finalizar and not puede_validar and proyecto.estado != 'PARA_VALIDAR' %}
+<div class="panel" style="margin-bottom: 20px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
+    <strong style="font-size: 13px; color: #102b4f; margin-right: 6px;">Acciones de Gestión:</strong>
+
+    {% if puede_marcar_prioritario and proyecto.estado != 'PARA_VALIDAR' %}
+    <form method="post" action="{% url 'gestion:proyecto_accion' proyecto.pk %}" style="display: inline;">
+        {% csrf_token %}
+        <input type="hidden" name="accion" value="toggle_prioritario">
+        <button type="submit" class="btn alt" style="font-size: 12px;">
+            <i class="fa-solid fa-star" style="color: #eab308;"></i>
+            {% if proyecto.es_prioritario_intendencia %}Quitar Prioritario Intendencia{% else %}Marcar Prioritario Intendencia{% endif %}
+        </button>
+    </form>
+    {% endif %}
+
+    {% if puede_editar and proyecto.estado != 'PARA_VALIDAR' %}
+    <form method="post" action="{% url 'gestion:proyecto_accion' proyecto.pk %}" style="display: inline;">
+        {% csrf_token %}
+        <input type="hidden" name="accion" value="enviar_validar">
+        {% if proyecto.avance_ponderado >= 100 %}
+        <button type="submit" class="btn alt" style="font-size: 12px; color: #7c3aed; border-color: #ddd6fe;">
+            <i class="fa-solid fa-paper-plane fa-fw"></i> Enviar a Validar
+        </button>
+        {% else %}
+        <button type="button" disabled class="btn alt" style="font-size: 12px; opacity: 0.55; cursor: not-allowed;" title="El proyecto debe alcanzar el 100% de avance para enviarse a validar (actual: {{ proyecto.avance_ponderado }}%)">
+            <i class="fa-solid fa-paper-plane fa-fw"></i> Enviar a Validar (requiere 100%)
+        </button>
+        {% endif %}
+    </form>
+    {% endif %}
+
+    {% if puede_finalizar and not puede_validar and proyecto.estado != 'PARA_VALIDAR' %}
+    <form method="post" action="{% url 'gestion:proyecto_accion' proyecto.pk %}" style="display: inline;">
+        {% csrf_token %}
+        <input type="hidden" name="accion" value="finalizar">
+        <button type="submit" class="btn btn-primary" style="font-size: 12px;">
+            <i class="fa-solid fa-check-double fa-fw"></i> Finalizar Proyecto
+        </button>
+    </form>
+    {% endif %}
+
+    {% if puede_validar %}
+    <form method="post" action="{% url 'gestion:proyecto_accion' proyecto.pk %}" style="display: inline;">
+        {% csrf_token %}
+        <input type="hidden" name="accion" value="validar_aprobar">
+        <button type="submit" class="btn btn-primary" style="font-size: 12px;">
+            <i class="fa-solid fa-shield-check fa-fw"></i> Validar y Finalizar
+        </button>
+    </form>
+    <form method="post" action="{% url 'gestion:proyecto_accion' proyecto.pk %}" style="display: inline-flex; gap: 6px; align-items: center;">
+        {% csrf_token %}
+        <input type="hidden" name="accion" value="validar_rechazar">
+        <input type="text" name="motivo_rechazo" placeholder="Motivo rechazo (opcional)" class="form-input" style="font-size: 12px; padding: 5px 8px; width: 190px;">
+        <button type="submit" class="btn alt" style="font-size: 12px; color: #991b1b; border-color: #fecaca;">
+            <i class="fa-solid fa-xmark fa-fw"></i> Rechazar
+        </button>
+    </form>
+    {% endif %}
+</div>
+{% endif %}
+{% endif %}
+
+<div class="grid2" style="margin-bottom: 20px;">
+    <!-- DATOS GENERALES Y DIRECCIONES INTERVINIENTES -->
+    <div class="panel">
+        <h3><i class="fa-solid fa-circle-info fa-fw"></i> Datos Generales del Proyecto</h3>
+        <p style="font-size: 13.5px; color: #334155; margin-bottom: 12px;">
+            {{ proyecto.descripcion|default:"Sin descripción detallada." }}
+        </p>
+        <div style="font-size: 12.5px; color: #475569; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; background: #f8fafc; padding: 10px 12px; border-radius: 8px;">
+            <div><b>Inicio real:</b> {{ proyecto.fecha_inicio_real|date:"d/m/Y"|default:"No iniciado" }}</div>
+            <div><b>Fin real:</b> {{ proyecto.fecha_fin_real|date:"d/m/Y"|default:"Pendiente" }}</div>
+            <div style="grid-column: 1 / -1;"><b>Observaciones:</b> {{ proyecto.observaciones|default:"—" }}</div>
+        </div>
+
+        <hr style="margin: 16px 0; border: none; border-top: 1px solid #e2e8f0;">
+        <h4 style="font-size: 14px; font-weight: 700; color: #102b4f; margin-bottom: 10px;">
+            <i class="fa-solid fa-sitemap fa-fw"></i> Direcciones / Áreas Intervinientes
+        </h4>
+        {% if puede_editar %}
+        <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="accion" value="actualizar_direcciones">
+            <select name="direcciones_intervinientes" multiple class="form-multiselect" style="width: 100%; min-height: 110px;">
+                {% for d in direcciones_disponibles %}
+                <option value="{{ d.id }}" {% if d.id in direcciones_seleccionadas_ids %}selected{% endif %}>
+                    {{ d.nombre }} ({{ d.area.codigo }})
+                </option>
+                {% endfor %}
+            </select>
+            <button type="submit" class="btn alt" style="margin-top: 10px; font-size: 12px;">
+                <i class="fa-solid fa-floppy-disk fa-fw"></i> Guardar Direcciones Intervinientes
+            </button>
+        </form>
+        {% else %}
+        <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+            {% for d in proyecto.direcciones_intervinientes.all %}
+            <span class="area-chip">
+                <i class="fa-solid fa-building fa-fw" style="color: #64748b;"></i>
+                {{ d.nombre }} <small class="muted" style="font-weight: 500;">({{ d.area.codigo }})</small>
+            </span>
+            {% empty %}
+            <span class="muted" style="font-size: 13px;">Sin direcciones intervinientes asignadas.</span>
+            {% endfor %}
+        </div>
+        {% endif %}
+    </div>
+
+    <!-- AGENDA DEL PROYECTO -->
+    <div class="panel">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+            <h3 style="margin: 0;"><i class="fa-solid fa-calendar-days fa-fw"></i> Agenda del Proyecto</h3>
+            {% if puede_gestionar_agenda and proyecto.estado == 'FINALIZADO' %}
+            <a href="{% url 'gestion:evento_create' %}?proyecto={{ proyecto.pk }}" class="btn alt" style="font-size: 12px; padding: 5px 10px;">
+                <i class="fa-solid fa-plus fa-fw"></i> Agendar evento
+            </a>
+            {% endif %}
+        </div>
+
+        {% if eventos_agenda %}
+        <div style="display: flex; flex-direction: column; gap: 10px;">
+            {% for ev in eventos_agenda %}
+            <div style="border: 1px solid #e2e8f0; border-radius: 10px; padding: 11px 13px; background: #f8fafc;">
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+                    <strong style="font-size: 13.5px; color: #0f172a;">{{ ev.titulo }}</strong>
+                    <span class="badge" style="font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #e0f2fe; color: #0369a1;">
+                        {{ ev.get_estado_display }}
+                    </span>
+                </div>
+                <div class="muted" style="font-size: 12px; margin-top: 4px;">
+                    <i class="fa-regular fa-clock fa-fw"></i> {{ ev.fecha_inicio|date:"d/m/Y H:i" }} – {{ ev.fecha_fin|date:"H:i" }}
+                    {% if ev.ubicacion %} · <i class="fa-solid fa-location-dot fa-fw"></i> {{ ev.ubicacion }}{% endif %}
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div style="background: #f8fafc; border: 1px dashed #cbd5e1; border-radius: 10px; padding: 22px; text-align: center; color: #64748b; font-size: 13px;">
+            <i class="fa-regular fa-calendar fa-2x" style="color: #94a3b8; margin-bottom: 8px;"></i>
+            <p style="margin: 0; font-weight: 600;">Sin eventos programados aún</p>
+            <p style="margin: 4px 0 0 0; font-size: 12px;">
+                Los eventos y participantes coordinados por Asesoría Técnica aparecerán aquí.
+            </p>
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+<!-- LISTADO DE TAREAS DEL PROYECTO -->
+<div class="panel" style="margin-bottom: 20px;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
+        <h3 style="margin: 0;"><i class="fa-solid fa-list-check fa-fw"></i> Tareas del Proyecto ({{ tareas|length }})</h3>
+        {% if es_colaborador_proyecto %}
+        <small class="muted"><i class="fa-solid fa-circle-info fa-fw"></i> Podés registrar seguimiento en tus tareas asignadas o colaborativas.</small>
+        {% endif %}
+    </div>
+
+    {% if tareas %}
+    <div style="overflow-x: auto;">
+        <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
+            <thead>
+                <tr style="background: #f8fafc; text-align: left; border-bottom: 1px solid #e2e8f0;">
+                    <th style="padding: 10px;">Tarea</th>
+                    <th style="padding: 10px;">Secretaría / Dirección</th>
+                    <th style="padding: 10px;">Estado</th>
+                    <th style="padding: 10px; min-width: 110px;">Avance</th>
+                    <th style="padding: 10px;">MCA Tarea</th>
+                    <th style="padding: 10px;">Acciones</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for t in tareas %}
+                <tr style="border-bottom: 1px solid #f1f5f9;" class="{% if t.pk not in tareas_participa_ids %}fila-tarea-ajena{% endif %}">
+                    <td style="padding: 10px; font-weight: 700;">
+                        {% if t.es_otra %}<span class="badge" style="background: #e0f2fe; color: #0369a1; font-size: 10px; padding: 2px 6px; border-radius: 4px; margin-right: 4px;">Colaborativa</span>{% endif %}
+                        {{ t.titulo }}
+                    </td>
+                    <td style="padding: 10px;">{{ t.area_principal.codigo }}{% if t.direccion %} · {{ t.direccion.nombre }}{% endif %}</td>
+                    <td style="padding: 10px;">{{ t.get_estado_display }}</td>
+                    <td style="padding: 10px;">
+                        <div style="display: flex; align-items: center; gap: 8px;">
+                            <span style="min-width: 38px; font-weight: 600;">{{ t.porcentaje_general }}%</span>
+                            <div class="progreso-mini" style="margin-top: 0; flex: 1;">
+                                <div style="width: {{ t.porcentaje_general }}%; background: #16a34a;"></div>
+                            </div>
+                        </div>
+                    </td>
+                    <td style="padding: 10px;">${{ t.monto_contractual_actualizado|floatformat:2 }}</td>
+                    <td style="padding: 10px; display: flex; gap: 6px; align-items: center;">
+                        {% if t.pk in tareas_participa_ids %}
+                            <a href="{% url 'tarea_seguimiento' t.pk %}" class="btn btn-primary" style="font-size: 11px; padding: 4px 10px;">
+                                <i class="fa-solid fa-pen-to-square fa-fw"></i> Seguimiento
+                            </a>
+                            {% if t.pk in tareas_editables_ids %}
+                            <a href="{% url 'gestion:reconduccion_create' t.pk %}" class="btn alt" style="font-size: 11px; padding: 4px 8px; color: #b45309;">Reconducir</a>
+                            {% endif %}
+                        {% else %}
+                            <span class="badge" style="background: #f1f5f9; color: #64748b; font-size: 11px; padding: 3px 8px; border-radius: 6px;">
+                                <i class="fa-solid fa-eye fa-fw"></i> Solo lectura
+                            </span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p class="muted">Este proyecto todavía no tiene tareas vinculadas.</p>
+    {% endif %}
+</div>
+
+<div class="grid2">
+    <!-- AMPLIACIONES DE PROYECTO -->
+    <div class="panel">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+            <h3 style="margin: 0;"><i class="fa-solid fa-coins fa-fw"></i> Ampliaciones de Proyecto</h3>
+            {% if puede_editar %}
+            <a href="{% url 'gestion:ampliacion_create' proyecto.pk %}" class="btn btn-primary" style="font-size: 12px; padding: 6px 12px;">
+                <i class="fa-solid fa-plus fa-fw"></i> Nueva Ampliación
+            </a>
+            {% endif %}
+        </div>
+
+        {% if ampliaciones %}
+        <div style="display: flex; flex-direction: column; gap: 10px;">
+            {% for a in ampliaciones %}
+            <div style="border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px;">
+                <div style="display: flex; justify-content: space-between; font-weight: 700; font-size: 13px;">
+                    <span style="color: #166534;">+${{ a.monto|floatformat:2 }}</span>
+                    <span class="muted" style="font-size: 12px;">{{ a.fecha|date:"d/m/Y" }}</span>
+                </div>
+                <p style="font-size: 12.5px; color: #334155; margin: 6px 0 0 0;">{{ a.descripcion }}</p>
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p class="muted">Sin ampliaciones registradas.</p>
+        {% endif %}
+    </div>
+
+    <!-- RECONDUCCIONES DE TAREAS -->
+    <div class="panel">
+        <h3><i class="fa-solid fa-shuffle fa-fw"></i> Reconducciones de Tareas</h3>
+        {% if reconducciones %}
+        <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 10px;">
+            {% for r in reconducciones %}
+            <div style="border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px;">
+                <div style="display: flex; justify-content: space-between; font-weight: 700; font-size: 13px;">
+                    <span>{{ r.tarea.titulo }}</span>
+                    <span style="color: #b45309;">${{ r.monto_ajuste|floatformat:2 }}</span>
+                </div>
+                <p style="font-size: 12.5px; color: #334155; margin: 4px 0;">{{ r.motivo }}</p>
+                <small class="muted">{{ r.fecha|date:"d/m/Y" }}</small>
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p class="muted" style="margin-top: 10px;">Sin reconducciones registradas en las tareas del proyecto.</p>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

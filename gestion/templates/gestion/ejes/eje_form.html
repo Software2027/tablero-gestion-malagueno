@@ -1,0 +1,66 @@
+{% extends 'base/base_panel.html' %}
+{% load static %}
+
+{% block title %}{% if form.instance.pk %}Editar Eje{% else %}Nuevo Eje Estratégico{% endif %}{% endblock %}
+
+{% block content %}
+<header>
+    <div>
+        <h2>{% if form.instance.pk %}Editar Eje: {{ form.instance.nombre }}{% else %}Nuevo Eje Estratégico{% endif %}</h2>
+        <p>Nivel superior de agrupación transversal para proyectos municipales</p>
+    </div>
+    <div class="actions">
+        <a href="{% url 'gestion:eje_list' %}" class="btn alt">
+            <i class="fa-solid fa-arrow-left fa-fw"></i> Volver a Ejes
+        </a>
+    </div>
+</header>
+
+<div class="panel" style="max-width: 720px; margin: 0 auto;">
+    <form method="post">
+        {% csrf_token %}
+        {% if form.errors %}
+        <div class="note barrio-warning" style="margin-bottom: 16px;">
+            {{ form.errors }}
+        </div>
+        {% endif %}
+
+        <div class="grid2">
+            <div class="field">
+                <label for="id_nombre">Nombre del Eje <span class="req-star">*</span></label>
+                {{ form.nombre }}
+            </div>
+
+            <div class="field">
+                <label for="id_tipo">Tipo de Eje <span class="req-star">*</span></label>
+                {{ form.tipo }}
+            </div>
+        </div>
+
+        <div class="field">
+            <label for="id_descripcion">Descripción estratégica</label>
+            {{ form.descripcion }}
+        </div>
+
+        <div class="field">
+            <label for="id_responsables">Secretarías Responsables</label>
+            {{ form.responsables }}
+            <small class="muted">Busque y marque una o más secretarías responsables del Eje.</small>
+        </div>
+
+        <div class="field">
+            <label class="priority-toggle">
+                {{ form.activo }}
+                <span>Eje activo para asignación de proyectos</span>
+            </label>
+        </div>
+
+        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
+            <a href="{% url 'gestion:eje_list' %}" class="btn alt">Cancelar</a>
+            <button type="submit" class="btn btn-primary">
+                <i class="fa-solid fa-floppy-disk fa-fw"></i> Guardar Eje
+            </button>
+        </div>
+    </form>
+</div>
+{% endblock %}

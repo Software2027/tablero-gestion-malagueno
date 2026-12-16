@@ -1,0 +1,104 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Estadísticas de Gestión · MALAGUEÑO</title>
+    <style>
+        @page { size: A4; margin: 14mm; }
+        body { font-family: Arial, sans-serif; color: #1e293b; font-size: 11px; margin: 0; padding: 16px; }
+        .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #338c33; padding-bottom: 10px; margin-bottom: 16px; }
+        .header h1 { margin: 0; font-size: 18px; color: #0C3613; }
+        .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 16px; }
+        .kpi-box { border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px 10px; background: #f8fafc; }
+        .kpi-box small { display: block; color: #64748b; font-size: 9.5px; text-transform: uppercase; }
+        .kpi-box b { font-size: 14px; color: #102b4f; }
+        h2 { font-size: 13px; color: #102b4f; margin: 16px 0 6px; border-bottom: 1px solid #e2e8f0; padding-bottom: 4px; }
+        table { width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: 10px; }
+        th, td { border: 1px solid #e2e8f0; padding: 5px 7px; text-align: left; }
+        th { background: #f1f5f9; color: #102b4f; }
+        .no-print { margin-bottom: 12px; text-align: right; }
+        @media print { .no-print { display: none; } body { padding: 0; } }
+    </style>
+</head>
+<body>
+    <div class="no-print">
+        <button onclick="window.print()" style="background: #338c33; color: #fff; border: none; padding: 8px 14px; border-radius: 6px; cursor: pointer; font-weight: bold;">
+            Imprimir / Guardar PDF
+        </button>
+    </div>
+
+    <div class="header">
+        <div>
+            <h1>Informe Estadístico de Gestión · MALAGUEÑO</h1>
+            <small>Emitido el {{ fecha_hora_generado }}</small>
+        </div>
+        <img src="{% static 'img/logo_iso_municipalidad.png' %}" alt="Malagueño" style="height: 44px;">
+    </div>
+
+    <div class="kpis">
+        <div class="kpi-box"><small>Proyectos / Tareas</small><b>{{ datasets.resumen.total_proyectos }} / {{ datasets.resumen.total_tareas }}</b></div>
+        <div class="kpi-box"><small>MCA Consolidado</small><b>${{ finanzas.monto_contractual_actualizado|floatformat:2 }}</b></div>
+        <div class="kpi-box"><small>Devengado</small><b>${{ finanzas.monto_devengado|floatformat:2 }}</b></div>
+        <div class="kpi-box"><small>Pagado</small><b>${{ finanzas.monto_pagado|floatformat:2 }}</b></div>
+    </div>
+
+    <h2>1. Resumen de Proyectos</h2>
+    <table>
+        <thead>
+            <tr>
+                <th>Proyecto</th>
+                <th>Eje</th>
+                <th>Secretaría</th>
+                <th>Estado</th>
+                <th>MCA Calculado</th>
+                <th>Avance Pond.</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for p in proyectos %}
+            <tr>
+                <td><b>{{ p.nombre }}</b></td>
+                <td>{{ p.eje.nombre }}</td>
+                <td>{{ p.secretaria_responsable.codigo }}</td>
+                <td>{{ p.get_estado_display }}</td>
+                <td>${{ p.mca_calculado|floatformat:2 }}</td>
+                <td>{{ p.avance_ponderado }}%</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="6">Sin proyectos para los filtros seleccionados.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <h2>2. Detalle de Tareas</h2>
+    <table>
+        <thead>
+            <tr>
+                <th>Tarea</th>
+                <th>Proyecto</th>
+                <th>Secretaría</th>
+                <th>Estado</th>
+                <th>Fecha Prog.</th>
+                <th>MCA</th>
+                <th>Avance</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for t in tareas %}
+            <tr>
+                <td>{{ t.titulo }}</td>
+                <td>{{ t.proyecto.nombre|default:"—" }}</td>
+                <td>{{ t.area_principal.codigo }}</td>
+                <td>{{ t.get_estado_display }}</td>
+                <td>{{ t.fecha_limite|date:"d/m/Y"|default:"—" }}</td>
+                <td>${{ t.monto_contractual_actualizado|floatformat:2 }}</td>
+                <td>{{ t.porcentaje_general }}%</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="7">Sin tareas para los filtros seleccionados.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</body>
+</html>

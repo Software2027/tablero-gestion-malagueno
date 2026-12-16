@@ -1,0 +1,148 @@
+{% extends 'base/base_panel.html' %}
+{% load static %}
+
+{% block title %}Lista de Agenda{% endblock %}
+
+{% block content %}
+<header>
+    <div>
+        <h2>Listado de Eventos de Agenda</h2>
+        <p>Filtros por proyecto, eje, secretaría, rol participante, estado y fechas</p>
+    </div>
+    <div class="actions">
+        <a href="{% url 'gestion:agenda_calendar' %}" class="btn alt">
+            <i class="fa-solid fa-calendar-days fa-fw"></i> Ver Calendario
+        </a>
+        {% if puede_gestionar_agenda %}
+        <a href="{% url 'gestion:evento_create' %}" class="btn btn-primary">
+            <i class="fa-solid fa-calendar-plus fa-fw"></i> Nuevo Evento
+        </a>
+        {% endif %}
+    </div>
+</header>
+
+<div class="panel" style="margin-bottom: 20px;">
+    <form method="get" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; align-items: end;">
+        <div class="field" style="margin: 0;">
+            <label>Texto</label>
+            <input type="text" name="q" value="{{ filtros_activos.q|default:'' }}" class="form-input" placeholder="Título o ubicación...">
+        </div>
+        <div class="field" style="margin: 0;">
+            <label>Eje</label>
+            <select name="eje" class="form-select">
+                <option value="">Todos</option>
+                {% for e in ejes %}
+                <option value="{{ e.id }}" {% if filtros_activos.eje == e.id|stringformat:"s" %}selected{% endif %}>{{ e.nombre }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="field" style="margin: 0;">
+            <label>Proyecto</label>
+            <select name="proyecto" class="form-select">
+                <option value="">Todos</option>
+                {% for p in proyectos %}
+                <option value="{{ p.id }}" {% if filtros_activos.proyecto == p.id|stringformat:"s" %}selected{% endif %}>{{ p.nombre }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="field" style="margin: 0;">
+            <label>Secretaría</label>
+            <select name="secretaria" class="form-select">
+                <option value="">Todas</option>
+                {% for s in secretarias %}
+                <option value="{{ s.id }}" {% if filtros_activos.secretaria == s.id|stringformat:"s" %}selected{% endif %}>{{ s.nombre }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="field" style="margin: 0;">
+            <label>Rol Participante</label>
+            <select name="rol_participante" class="form-select">
+                <option value="">Todos</option>
+                <option value="intendente" {% if filtros_activos.rol_participante == 'intendente' %}selected{% endif %}>Requiere Intendente</option>
+                <option value="secretario" {% if filtros_activos.rol_participante == 'secretario' %}selected{% endif %}>Requiere Secretarios</option>
+                <option value="director" {% if filtros_activos.rol_participante == 'director' %}selected{% endif %}>Requiere Directores</option>
+            </select>
+        </div>
+        <div class="field" style="margin: 0;">
+            <label>Estado</label>
+            <select name="estado" class="form-select">
+                <option value="">Todos</option>
+                {% for k, v in estados %}
+                <option value="{{ k }}" {% if filtros_activos.estado == k %}selected{% endif %}>{{ v }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="field" style="margin: 0;">
+            <label>Desde</label>
+            <input type="date" name="fecha_desde" value="{{ filtros_activos.fecha_desde|default:'' }}" class="form-input">
+        </div>
+        <div class="field" style="margin: 0;">
+            <label>Hasta</label>
+            <input type="date" name="fecha_hasta" value="{{ filtros_activos.fecha_hasta|default:'' }}" class="form-input">
+        </div>
+        <div style="display: flex; gap: 8px;">
+            <button type="submit" class="btn btn-primary" style="flex: 1;">Filtrar</button>
+            <a href="{% url 'gestion:agenda_list' %}" class="btn alt">Limpiar</a>
+        </div>
+    </form>
+</div>
+
+<div class="panel">
+    {% if eventos %}
+    <div style="overflow-x: auto;">
+        <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
+            <thead>
+                <tr style="background: #f8fafc; text-align: left; border-bottom: 1px solid #e2e8f0;">
+                    <th style="padding: 10px;">Evento</th>
+                    <th style="padding: 10px;">Proyecto</th>
+                    <th style="padding: 10px;">Inicio / Fin</th>
+                    <th style="padding: 10px;">Ubicación</th>
+                    <th style="padding: 10px;">Estado</th>
+                    <th style="padding: 10px;">Participantes</th>
+                    {% if puede_gestionar_agenda %}
+                    <th style="padding: 10px;">Acciones</th>
+                    {% endif %}
+                </tr>
+            </thead>
+            <tbody>
+                {% for ev in eventos %}
+                <tr style="border-bottom: 1px solid #f1f5f9;">
+                    <td style="padding: 10px; font-weight: 700;">{{ ev.titulo }}</td>
+                    <td style="padding: 10px;">
+                        <a href="{% url 'gestion:proyecto_detail' ev.proyecto.pk %}" style="color: #102b4f; font-weight: 600; text-decoration: none;">
+                            {{ ev.proyecto.nombre }}
+                        </a>
+                    </td>
+                    <td style="padding: 10px;">
+                        {{ ev.fecha_inicio|date:"d/m/Y H:i" }}<br>
+                        <small class="muted">{{ ev.fecha_fin|date:"d/m/Y H:i" }}</small>
+                    </td>
+                    <td style="padding: 10px;">{{ ev.ubicacion|default:"—" }}</td>
+                    <td style="padding: 10px;">{{ ev.get_estado_display }}</td>
+                    <td style="padding: 10px;">
+                        {% if ev.requiere_intendente %}<span class="pill" style="font-size: 10px; background: #fef3c7; color: #92400e;">Intendente</span>{% endif %}
+                        {% for p in ev.participantes %}
+                            {% if p.tipo != 'INTENDENTE' %}
+                            <span class="pill" style="font-size: 10px;">{{ p.nombre }}</span>
+                            {% endif %}
+                        {% endfor %}
+                    </td>
+                    {% if puede_gestionar_agenda %}
+                    <td style="padding: 10px; display: flex; gap: 6px;">
+                        <a href="{% url 'gestion:evento_update' ev.pk %}" class="btn alt" style="font-size: 11px; padding: 4px 8px;">Editar</a>
+                        <form method="post" action="{% url 'gestion:evento_delete' ev.pk %}" onsubmit="return confirm('¿Eliminar evento?');">
+                            {% csrf_token %}
+                            <button type="submit" class="btn alt" style="font-size: 11px; padding: 4px 8px; color: #991b1b;">Eliminar</button>
+                        </form>
+                    </td>
+                    {% endif %}
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p class="muted">No se encontraron eventos de agenda para los filtros seleccionados.</p>
+    {% endif %}
+</div>
+{% endblock %}

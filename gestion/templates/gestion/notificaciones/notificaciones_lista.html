@@ -1,0 +1,89 @@
+{% extends 'base/base_panel.html' %}
+{% load static %}
+
+{% block title %}Notificaciones{% endblock %}
+
+{% block content %}
+<header>
+    <div>
+        <h2><i class="fa-solid fa-bell fa-fw" style="color: var(--color-primary);"></i> Centro de Notificaciones</h2>
+        <p>Avisos de validaciones pendientes, aprobaciones, rechazos, asignaciones y agenda</p>
+    </div>
+    <div class="actions">
+        {% if no_leidas_count > 0 %}
+        <form method="post" style="display: inline;">
+            {% csrf_token %}
+            <input type="hidden" name="accion" value="marcar_todas">
+            <button type="submit" class="btn btn-primary">
+                <i class="fa-solid fa-check-double fa-fw"></i> Marcar todas como leídas ({{ no_leidas_count }})
+            </button>
+        </form>
+        {% endif %}
+        <a href="{% url 'panel_ejecutivo' %}" class="btn alt">
+            <i class="fa-solid fa-arrow-left fa-fw"></i> Panel ejecutivo
+        </a>
+    </div>
+</header>
+
+<div class="panel">
+    {% if notificaciones %}
+    <div style="display: flex; flex-direction: column; gap: 12px;">
+        {% for n in notificaciones %}
+        <div style="border: 1px solid {% if n.leida %}#e2e8f0{% else %}#bbf7d0{% endif %}; border-left: 4px solid {% if n.tipo == 'PARA_VALIDAR' %}#7c3aed{% elif n.tipo == 'VALIDACION_APROBADA' %}#16a34a{% elif n.tipo == 'VALIDACION_RECHAZADA' %}#dc2626{% elif n.tipo == 'AGENDA' %}#d97706{% else %}#0284c7{% endif %}; background: {% if n.leida %}#ffffff{% else %}#f0fdf4{% endif %}; border-radius: 12px; padding: 14px 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+            <div style="flex: 1; min-width: 260px;">
+                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px;">
+                    {% if n.tipo == 'PARA_VALIDAR' %}
+                        <i class="fa-solid fa-shield-halved" style="color: #7c3aed;"></i>
+                    {% elif n.tipo == 'VALIDACION_APROBADA' %}
+                        <i class="fa-solid fa-circle-check" style="color: #16a34a;"></i>
+                    {% elif n.tipo == 'VALIDACION_RECHAZADA' %}
+                        <i class="fa-solid fa-triangle-exclamation" style="color: #dc2626;"></i>
+                    {% elif n.tipo == 'AGENDA' %}
+                        <i class="fa-solid fa-calendar-day" style="color: #d97706;"></i>
+                    {% else %}
+                        <i class="fa-solid fa-circle-info" style="color: #0284c7;"></i>
+                    {% endif %}
+                    <strong style="font-size: 14px; color: #102b4f;">{{ n.titulo }}</strong>
+                    {% if not n.leida %}
+                        <span class="badge" style="background: #ef4444; color: #fff; font-size: 10px; padding: 2px 7px; border-radius: 999px; font-weight: 800;">Nueva</span>
+                    {% endif %}
+                    <span class="badge" style="background: #f1f5f9; color: #475569; font-size: 10.5px; padding: 2px 8px; border-radius: 6px;">{{ n.get_tipo_display }}</span>
+                </div>
+                <p style="margin: 0 0 6px 0; font-size: 13px; color: #334155;">{{ n.mensaje }}</p>
+                <small class="muted"><i class="fa-regular fa-clock fa-fw"></i> {{ n.creada_en|date:"d/m/Y H:i" }}</small>
+            </div>
+
+            <div style="display: flex; gap: 8px; align-items: center;">
+                {% if n.url_destino %}
+                <form method="post" style="display: inline;">
+                    {% csrf_token %}
+                    <input type="hidden" name="accion" value="marcar_leida">
+                    <input type="hidden" name="notificacion_id" value="{{ n.pk }}">
+                    <input type="hidden" name="ir_destino" value="1">
+                    <button type="submit" class="btn btn-primary" style="font-size: 12px; padding: 6px 12px;">
+                        <i class="fa-solid fa-arrow-up-right-from-square fa-fw"></i> Ver detalle
+                    </button>
+                </form>
+                {% endif %}
+                {% if not n.leida %}
+                <form method="post" style="display: inline;">
+                    {% csrf_token %}
+                    <input type="hidden" name="accion" value="marcar_leida">
+                    <input type="hidden" name="notificacion_id" value="{{ n.pk }}">
+                    <button type="submit" class="btn alt" style="font-size: 12px; padding: 6px 10px;">
+                        <i class="fa-solid fa-check fa-fw"></i> Marcar leída
+                    </button>
+                </form>
+                {% endif %}
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div style="text-align: center; padding: 34px 16px;">
+        <i class="fa-regular fa-bell-slash" style="font-size: 32px; color: #94a3b8; margin-bottom: 10px;"></i>
+        <p class="muted" style="margin: 0;">No tenés notificaciones registradas por el momento.</p>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

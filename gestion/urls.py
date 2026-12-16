@@ -3,9 +3,23 @@ from django.contrib.auth.views import LogoutView
 from .views import (
     MunicipalLoginView, PanelEjecutivoView, TareasListView,
     TareaCreateView, TareaUpdateView, TareaArchivarView,
-    SeguimientoView, TareaValidarView, AreasListView, AreaDetalleView,
+    SeguimientoView, TareaValidarView, TareaRechazarView, AreasListView, AreaDetalleView,
     ReportesView, ReporteImprimiblePDFView, ExportarCSVView,
-    ExportarBarriosCSVView, ExportarJSONView, DatosRespaldoView
+    ExportarBarriosCSVView, ExportarJSONView, DatosRespaldoView,
+    DependenciasCascadaApiView, NotificacionesListView
+)
+from .views_proyectos import (
+    EjeListView, EjeDetailView, EjeCreateView, EjeUpdateView, EjeDeleteView,
+    ProyectoListView, ProyectoDetailView, ProyectoCreateView, ProyectoUpdateView, ProyectoAccionView,
+    AmpliacionProyectoCreateView, ReconduccionTareaCreateView,
+)
+from .views_agenda import (
+    AgendaCalendarView, AgendaListView, EventoAgendaCreateView,
+    EventoAgendaUpdateView, EventoAgendaDeleteView, AgendaApiEventosView
+)
+from .views_estadisticas import (
+    EstadisticasDashboardView, EstadisticasApiView,
+    EstadisticasExportCSVView, EstadisticasExportPDFView
 )
 
 urlpatterns = [
@@ -23,6 +37,7 @@ urlpatterns = [
     path('tareas/<int:pk>/archivar/', TareaArchivarView.as_view(), name='tarea_archivar'),
     path('tareas/<int:pk>/seguimiento/', SeguimientoView.as_view(), name='tarea_seguimiento'),
     path('tareas/<int:pk>/validar/', TareaValidarView.as_view(), name='tarea_validar'),
+    path('tareas/<int:pk>/rechazar/', TareaRechazarView.as_view(), name='tarea_rechazar'),
 
     # Áreas Municipales
     path('areas/', AreasListView.as_view(), name='areas_lista'),
@@ -35,6 +50,42 @@ urlpatterns = [
     path('reportes/exportar/barrios/csv/', ExportarBarriosCSVView.as_view(), name='reportes_exportar_barrios_csv'),
     path('reportes/exportar/json/', ExportarJSONView.as_view(), name='reportes_exportar_json'),
 
+    # Ejes Estratégicos (FASE 2)
+    path('ejes/', EjeListView.as_view(), name='eje_list'),
+    path('ejes/nuevo/', EjeCreateView.as_view(), name='eje_create'),
+    path('ejes/<int:pk>/', EjeDetailView.as_view(), name='eje_detail'),
+    path('ejes/<int:pk>/editar/', EjeUpdateView.as_view(), name='eje_update'),
+    path('ejes/<int:pk>/eliminar/', EjeDeleteView.as_view(), name='eje_delete'),
+
+    # Proyectos, Ampliaciones y Reconducciones (FASE 2)
+    path('proyectos/', ProyectoListView.as_view(), name='proyecto_list'),
+    path('proyectos/nuevo/', ProyectoCreateView.as_view(), name='proyecto_create'),
+    path('proyectos/<int:pk>/', ProyectoDetailView.as_view(), name='proyecto_detail'),
+    path('proyectos/<int:pk>/editar/', ProyectoUpdateView.as_view(), name='proyecto_update'),
+    path('proyectos/<int:pk>/accion/', ProyectoAccionView.as_view(), name='proyecto_accion'),
+    path('proyectos/<int:proyecto_pk>/ampliaciones/nueva/', AmpliacionProyectoCreateView.as_view(), name='ampliacion_create'),
+    path('tareas/<int:tarea_pk>/reconducciones/nueva/', ReconduccionTareaCreateView.as_view(), name='reconduccion_create'),
+
+    # Módulo Agenda (FASE 5)
+    path('agenda/', AgendaCalendarView.as_view(), name='agenda_calendar'),
+    path('agenda/lista/', AgendaListView.as_view(), name='agenda_list'),
+    path('agenda/eventos/nuevo/', EventoAgendaCreateView.as_view(), name='evento_create'),
+    path('agenda/eventos/<int:pk>/editar/', EventoAgendaUpdateView.as_view(), name='evento_update'),
+    path('agenda/eventos/<int:pk>/eliminar/', EventoAgendaDeleteView.as_view(), name='evento_delete'),
+    path('agenda/api/eventos/', AgendaApiEventosView.as_view(), name='agenda_api_eventos'),
+
+    # Módulo Estadísticas (FASE 6)
+    path('estadisticas/', EstadisticasDashboardView.as_view(), name='estadisticas_dashboard'),
+    path('estadisticas/api/', EstadisticasApiView.as_view(), name='estadisticas_api'),
+    path('estadisticas/exportar/csv/', EstadisticasExportCSVView.as_view(), name='estadisticas_export_csv'),
+    path('estadisticas/exportar/pdf/', EstadisticasExportPDFView.as_view(), name='estadisticas_export_pdf'),
+
     # Datos y Respaldo (Intendencia / Asesoría)
     path('respaldo/', DatosRespaldoView.as_view(), name='datos_respaldo'),
+
+    # API auxiliar para selects en cascada (Admin / Formularios)
+    path('api/dependencias-cascada/', DependenciasCascadaApiView.as_view(), name='api_dependencias_cascada'),
+
+    # Bandeja de Notificaciones
+    path('notificaciones/', NotificacionesListView.as_view(), name='notificaciones_lista'),
 ]

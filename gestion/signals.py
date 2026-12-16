@@ -5,7 +5,7 @@ Captura modificaciones de campos críticos en el ciclo de vida de cada Tarea.
 
 from django.db.models.signals import pre_save, post_save
 from django.dispatch import receiver
-from .models import Tarea, AuditLog
+from .models import Tarea, Proyecto, AmpliacionProyecto, ReconduccionTarea, EventoAgenda, AuditLog
 
 
 # Campos sensibles a auditar en la Tarea
@@ -94,6 +94,8 @@ def registrar_audit_logs(sender, instance, created, **kwargs):
 
     for c in cambios:
         AuditLog.objects.create(
+            entidad=AuditLog.ENTIDAD_TAREA,
+            entidad_id=instance.pk,
             tarea=instance,
             usuario=c.get('usuario') or usuario,
             accion=c['accion'],
@@ -104,4 +106,153 @@ def registrar_audit_logs(sender, instance, created, **kwargs):
 
     # Limpiar lista de cambios de la instancia
     instance._cambios_auditoria = []
+
+
+@receiver(pre_save, sender=Proyecto)
+def capturar_cambios_proyecto(sender, instance, **kwargs):
+    """Detecta cambios de estado y prioridad en Proyecto antes de guardar."""
+    if not instance.pk:
+        instance._proyecto_cambios = [{
+            'accion': AuditLog.ACCION_CREACION,
+            'campo': 'id',
+            'anterior': None,
+            'nuevo': f"{instance.nombre} ({instance.estado})",
+        }]
+        return
+
+    try:
+        anterior = Proyecto.objects.get(pk=instance.pk)
+    except Proyecto.DoesNotExist:
+        instance._proyecto_cambios = []
+        return
+
+    cambios = []
+    if anterior.estado != instance.estado:
+        accion = AuditLog.ACCION_VALIDACION if instance.estado == Proyecto.Estado.FINALIZADO else AuditLog.ACCION_MODIFICACION
+        cambios.append({
+            'accion': accion,
+            'campo': 'estado',
+            'anterior': anterior.estado,
+            'nuevo': instance.estado,
+        })
+    if anterior.es_prioritario_intendencia != instance.es_prioritario_intendencia:
+        cambios.append({
+            'accion': AuditLog.ACCION_MODIFICACION,
+            'campo': 'es_prioritario_intendencia',
+            'anterior': str(anterior.es_prioritario_intendencia),
+            'nuevo': str(instance.es_prioritario_intendencia),
+        })
+    if anterior.monto_base != instance.monto_base:
+        cambios.append({
+            'accion': AuditLog.ACCION_MODIFICACION,
+            'campo': 'monto_base',
+            'anterior': str(anterior.monto_base),
+            'nuevo': str(instance.monto_base),
+        })
+    instance._proyecto_cambios = cambios
+
+
+@receiver(post_save, sender=Proyecto)
+def auditar_proyecto(sender, instance, created, **kwargs):
+    """Registra en AuditLog la creación o cambios de estado/prioridad/monto de un Proyecto."""
+    cambios = getattr(instance, '_proyecto_cambios', [])
+    usuario = getattr(instance, '_current_user', None) or instance.creado_por
+    for c in cambios:
+        AuditLog.objects.create(
+            entidad=AuditLog.ENTIDAD_PROYECTO,
+            entidad_id=instance.pk,
+            tarea=None,
+            usuario=usuario,
+            accion=c['accion'],
+            campo_modificado=c['campo'],
+            valor_anterior=c['anterior'],
+            valor_nuevo=c['nuevo']
+        )
+    instance._proyecto_cambios = []
+
+
+@receiver(post_save, sender=AmpliacionProyecto)
+def auditar_ampliacion_proyecto(sender, instance, created, **kwargs):
+    """Registra en AuditLog cada AmpliacionProyecto creada o modificada."""
+    accion = AuditLog.ACCION_CREACION if created else AuditLog.ACCION_MODIFICACION
+    AuditLog.objects.create(
+        entidad=AuditLog.ENTIDAD_AMPLIACION,
+        entidad_id=instance.pk,
+        tarea=None,
+        usuario=instance.creado_por,
+        accion=accion,
+        campo_modificado='monto',
+        valor_anterior=None,
+        valor_nuevo=f"Proyecto #{instance.proyecto_id}: ${instance.monto:,.2f} - {instance.descripcion[:120]}"
+    )
+
+
+@receiver(post_save, sender=ReconduccionTarea)
+def auditar_reconduccion_tarea(sender, instance, created, **kwargs):
+    """Registra en AuditLog cada ReconduccionTarea creada o modificada."""
+    accion = AuditLog.ACCION_CREACION if created else AuditLog.ACCION_MODIFICACION
+    AuditLog.objects.create(
+        entidad=AuditLog.ENTIDAD_RECONDUCCION,
+        entidad_id=instance.pk,
+        tarea=instance.tarea,
+        usuario=instance.creado_por,
+        accion=accion,
+        campo_modificado='monto_ajuste',
+        valor_anterior=None,
+        valor_nuevo=f"Tarea #{instance.tarea_id}: ${instance.monto_ajuste:,.2f} - {instance.motivo[:120]}"
+    )
+
+
+@receiver(pre_save, sender=EventoAgenda)
+def capturar_cambios_evento(sender, instance, **kwargs):
+    """Captura cambios de estado y fechas en EventoAgenda."""
+    if not instance.pk:
+        instance._evento_cambios = [{
+            'accion': AuditLog.ACCION_CREACION,
+            'campo': 'id',
+            'anterior': None,
+            'nuevo': f"{instance.titulo} ({instance.estado})",
+        }]
+        return
+    try:
+        anterior = EventoAgenda.objects.get(pk=instance.pk)
+    except EventoAgenda.DoesNotExist:
+        instance._evento_cambios = []
+        return
+
+    cambios = []
+    if anterior.estado != instance.estado:
+        cambios.append({
+            'accion': AuditLog.ACCION_MODIFICACION,
+            'campo': 'estado',
+            'anterior': anterior.estado,
+            'nuevo': instance.estado,
+        })
+    if anterior.fecha_inicio != instance.fecha_inicio or anterior.fecha_fin != instance.fecha_fin:
+        cambios.append({
+            'accion': AuditLog.ACCION_MODIFICACION,
+            'campo': 'fechas',
+            'anterior': f"{anterior.fecha_inicio} -> {anterior.fecha_fin}",
+            'nuevo': f"{instance.fecha_inicio} -> {instance.fecha_fin}",
+        })
+    instance._evento_cambios = cambios
+
+
+@receiver(post_save, sender=EventoAgenda)
+def auditar_evento_agenda(sender, instance, created, **kwargs):
+    """Registra en AuditLog los cambios de EventoAgenda con entidad='evento'."""
+    cambios = getattr(instance, '_evento_cambios', [])
+    usuario = getattr(instance, '_current_user', None) or instance.creado_por
+    for c in cambios:
+        AuditLog.objects.create(
+            entidad=AuditLog.ENTIDAD_EVENTO,
+            entidad_id=instance.pk,
+            tarea=None,
+            usuario=usuario,
+            accion=c['accion'],
+            campo_modificado=c['campo'],
+            valor_anterior=c['anterior'],
+            valor_nuevo=c['nuevo']
+        )
+    instance._evento_cambios = []
 

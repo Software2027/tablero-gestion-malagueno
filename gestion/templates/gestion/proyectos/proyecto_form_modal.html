@@ -1,0 +1,190 @@
+{% extends 'base/base_panel.html' %}
+{% load static %}
+
+{% block title %}{% if form.instance.pk %}Editar Proyecto{% else %}Nuevo Proyecto{% endif %}{% endblock %}
+
+{% block content %}
+<header>
+    <div>
+        <h2>{% if form.instance.pk %}Editar Proyecto: {{ form.instance.nombre }}{% else %}Nuevo Proyecto Municipal{% endif %}</h2>
+        <p>Formulario estructurado en 5 secciones · Eje → Proyecto → Tarea</p>
+    </div>
+    <div class="actions">
+        <a href="{% url 'gestion:proyecto_list' %}" class="btn alt">
+            <i class="fa-solid fa-arrow-left fa-fw"></i> Volver a Proyectos
+        </a>
+    </div>
+</header>
+
+<div class="modal-dialog-card" style="max-width: 920px; margin: 0 auto;">
+    {% if form.errors %}
+    <div class="note barrio-warning" style="margin-bottom: 18px;">
+        <b><i class="fa-solid fa-triangle-exclamation fa-fw"></i> Revise los siguientes errores:</b>
+        {{ form.errors }}
+    </div>
+    {% endif %}
+
+    <form method="post">
+        {% csrf_token %}
+
+        <!-- 1. IDENTIFICACIÓN -->
+        <div class="panel" style="margin-bottom: 18px;">
+            <h3><i class="fa-solid fa-id-card fa-fw"></i> 1. Identificación</h3>
+            <div class="grid2">
+                <div class="field">
+                    <label for="id_eje">Eje Estratégico <span class="req-star">*</span></label>
+                    {{ form.eje }}
+                </div>
+                <div class="field">
+                    <label for="id_secretaria_responsable">Secretaría Responsable <span class="req-star">*</span></label>
+                    {{ form.secretaria_responsable }}
+                </div>
+            </div>
+            <div class="field">
+                <label for="id_nombre">Nombre del Proyecto <span class="req-star">*</span></label>
+                {{ form.nombre }}
+            </div>
+            <div class="field">
+                <label for="id_descripcion">Descripción</label>
+                {{ form.descripcion }}
+            </div>
+            {% if not es_subdireccion and form.fields.direcciones_intervinientes.queryset.count > 0 %}
+            <div class="field">
+                <label for="id_direcciones_intervinientes">
+                    {% if es_direccion %}Subdirecciones a cargo (M2M){% else %}Direcciones Intervinientes (M2M){% endif %}
+                </label>
+                {{ form.direcciones_intervinientes }}
+            </div>
+            {% endif %}
+        </div>
+
+        <!-- 2. PLANIFICACIÓN -->
+        <div class="panel" style="margin-bottom: 18px;">
+            <h3><i class="fa-solid fa-calendar-check fa-fw"></i> 2. Planificación</h3>
+            <div class="grid2">
+                <div class="field">
+                    <label for="id_estado">Estado del Proyecto <span class="req-star">*</span></label>
+                    {{ form.estado }}
+                    {% if form.estado.help_text %}<small class="muted" style="color: #b45309;">{{ form.estado.help_text }}</small>{% endif %}
+                </div>
+                <div class="field">
+                    <label for="id_fecha_programada">Fecha Programada <span class="req-star">*</span></label>
+                    {{ form.fecha_programada }}
+                </div>
+            </div>
+            <div class="grid2">
+                <div class="field">
+                    <label for="id_fecha_inicio_real">Fecha de Inicio Real (opcional)</label>
+                    {{ form.fecha_inicio_real }}
+                </div>
+                <div class="field">
+                    <label for="id_fecha_fin_real">Fecha de Fin Real (opcional)</label>
+                    {{ form.fecha_fin_real }}
+                </div>
+            </div>
+            <div class="field">
+                <label class="priority-toggle">
+                    {{ form.es_prioritario_intendencia }}
+                    <span><i class="fa-solid fa-star" style="color: #eab308;"></i> PRIORITARIO PARA INTENDENCIA</span>
+                </label>
+                {% if form.es_prioritario_intendencia.help_text %}
+                <small class="muted">{{ form.es_prioritario_intendencia.help_text }}</small>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- 3. FINANCIERO BASE Y FINANCIAMIENTO -->
+        <div class="panel" style="margin-bottom: 18px;">
+            <h3><i class="fa-solid fa-coins fa-fw"></i> 3. Origen de Financiamiento y Presupuesto</h3>
+            <label style="font-weight: 700; font-size: 13px; color: #102b4f; display: block; margin-bottom: 8px;">
+                <i class="fa-solid fa-hand-holding-dollar fa-fw" style="color: var(--color-primary);"></i> Composición del Financiamiento ($ ARS)
+            </label>
+            <div class="grid2" style="grid-template-columns: repeat(3, minmax(0, 1fr));">
+                <div class="field">
+                    <label for="id_monto_financiamiento_propio">Financiamiento Propio ($)</label>
+                    {{ form.monto_financiamiento_propio }}
+                </div>
+                <div class="field">
+                    <label for="id_monto_financiamiento_mixto">Financiamiento Mixto ($)</label>
+                    {{ form.monto_financiamiento_mixto }}
+                </div>
+                <div class="field">
+                    <label for="id_monto_financiamiento_provincial">Financiamiento Provincial ($)</label>
+                    {{ form.monto_financiamiento_provincial }}
+                </div>
+            </div>
+
+            <div class="field" id="grupoConceptoFinanciamiento" style="display: none;">
+                <label for="id_concepto_financiamiento">Concepto (Financiamiento Mixto / Provincial) <span class="req-star">*</span></label>
+                {{ form.concepto_financiamiento }}
+                <small class="muted">Indique el programa, convenio o concepto por el cual se recibe aporte provincial o mixto.</small>
+            </div>
+
+            <div class="field" style="padding-top: 12px; border-top: 1px dashed #e2e8f0; margin-top: 8px;">
+                <label for="id_monto_base">Monto Presupuestado ($ ARS) — cálculo automático</label>
+                {{ form.monto_base }}
+                <small class="muted">
+                    Se calcula automáticamente sumando Propio + Mixto + Provincial. El Monto Ejecutado y el Monto Pagado se actualizarán automáticamente con las tareas.
+                </small>
+            </div>
+        </div>
+
+        <!-- 4. TERRITORIO / BENEFICIARIOS (OPCIONAL) -->
+        <div class="panel" style="margin-bottom: 18px;">
+            <h3><i class="fa-solid fa-location-dot fa-fw"></i> 4. Territorio y Beneficiarios (Opcional)</h3>
+            <div class="field">
+                <label for="id_referencia_territorial">Referencia territorial / Barrios estimados</label>
+                {{ form.referencia_territorial }}
+                <small class="muted">El impacto exacto por barrio y beneficiarios se consolida desde las tareas vinculadas al proyecto.</small>
+            </div>
+        </div>
+
+        <!-- 5. OBSERVACIONES -->
+        <div class="panel">
+            <h3><i class="fa-solid fa-comment-dots fa-fw"></i> 5. Observaciones</h3>
+            <div class="field">
+                <label for="id_observaciones">Observaciones generales</label>
+                {{ form.observaciones }}
+            </div>
+
+            <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px;">
+                <a href="{% url 'gestion:proyecto_list' %}" class="btn alt">Cancelar</a>
+                <button type="submit" class="btn btn-primary">
+                    <i class="fa-solid fa-floppy-disk fa-fw"></i> Guardar Proyecto
+                </button>
+            </div>
+        </div>
+    </form>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const propio = document.getElementById('id_monto_financiamiento_propio');
+    const mixto = document.getElementById('id_monto_financiamiento_mixto');
+    const prov = document.getElementById('id_monto_financiamiento_provincial');
+    const montoBase = document.getElementById('id_monto_base');
+    const grupoConcepto = document.getElementById('grupoConceptoFinanciamiento');
+
+    function actualizarFinanciamiento() {
+        const vPropio = parseFloat((propio && propio.value) || 0) || 0;
+        const vMixto = parseFloat((mixto && mixto.value) || 0) || 0;
+        const vProv = parseFloat((prov && prov.value) || 0) || 0;
+        const total = vPropio + vMixto + vProv;
+        if (montoBase) {
+            montoBase.value = total.toFixed(2);
+        }
+        if (grupoConcepto) {
+            grupoConcepto.style.display = (vMixto > 0 || vProv > 0) ? 'block' : 'none';
+        }
+    }
+
+    [propio, mixto, prov].forEach(function (el) {
+        if (el) {
+            el.addEventListener('input', actualizarFinanciamiento);
+            el.addEventListener('change', actualizarFinanciamiento);
+        }
+    });
+    actualizarFinanciamiento();
+});
+</script>
+{% endblock %}
