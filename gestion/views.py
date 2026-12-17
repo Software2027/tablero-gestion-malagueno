@@ -8,11 +8,14 @@ from django.views.generic import View, TemplateView, ListView, CreateView, Updat
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.views import LoginView, LogoutView
 from django.contrib import messages
+from django.core.paginator import Paginator
 from django.db.models import Q
 from django.urls import reverse_lazy, reverse
 from django.http import JsonResponse, HttpResponseForbidden
-from datetime import date, datetime, timedelta
+from django.utils import timezone
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
+from urllib.parse import urlencode
 
 from .models import (
     Tarea, Area, Direccion, Barrio, ComentarioActualizacion,
@@ -35,7 +38,11 @@ from .utils import (
     denegar_permiso, usuarios_por_roles, usuarios_responsables_tarea, notificar_usuarios,
     dependencias_permitidas_para_usuario,
     queryset_tareas_propias, queryset_tareas_supervision, queryset_tareas_compartidas,
-    tiene_supervision_tareas, verificar_cierre_automatico_proyecto,
+    queryset_proyectos_propios, queryset_proyectos_compartidos,
+    tiene_supervision_tareas, verificar_inicio_automatico_proyecto,
+    verificar_cierre_automatico_proyecto,
+    marcar_notificaciones_leidas_por_url, usuarios_superiores_para_respuesta,
+    formatear_firmante_usuario,
 )
 
 
@@ -73,23 +80,168 @@ class MunicipalLoginView(LoginView):
 # ==============================================================================
 class PanelEjecutivoView(PermisoRequeridoMixin, TemplateView):
     template_name = 'gestion/panel/panel_ejecutivo.html'
+    LIMITE_COLUMNA = 5
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         usuario = self.request.user
+        rol = get_rol(usuario)
+        params = self.request.GET
 
-        # 1. KPIs principales (compatibilidad)
-        kpis = obtener_kpis_dashboard(usuario)
-        context['kpis'] = kpis
+        es_rol_global = rol in (
+            PerfilUsuario.Rol.DEV,
+            PerfilUsuario.Rol.INTENDENCIA,
+            PerfilUsuario.Rol.ASESORIA,
+        )
+        es_secretaria_rol = (rol == PerfilUsuario.Rol.SECRETARIA)
+        es_direccion_rol = (rol == PerfilUsuario.Rol.DIRECCION)
+        es_subdireccion_rol = (rol == PerfilUsuario.Rol.SUBDIRECCION)
+        es_publico_rol = (rol == PerfilUsuario.Rol.PUBLICO)
 
-        proyectos_qs = queryset_proyectos_visibles(usuario).select_related(
+        proyectos_base = queryset_proyectos_visibles(usuario)
+        tareas_base = queryset_tareas_visibles(usuario)
+
+        # Filtro por alcance (solo para roles operativos)
+        mostrar_sup = tiene_supervision_tareas(usuario)
+        alcance = params.get('alcance', 'todas').strip()
+        if alcance == 'propias' and (es_secretaria_rol or es_direccion_rol or es_subdireccion_rol):
+            proyectos_qs = queryset_proyectos_propios(usuario)
+            tareas_qs = queryset_tareas_propias(usuario)
+        elif alcance == 'supervision' and mostrar_sup:
+            proyectos_qs = queryset_proyectos_compartidos(usuario)
+            tareas_qs = queryset_tareas_supervision(usuario)
+        elif alcance == 'compartidas' and (es_secretaria_rol or es_direccion_rol or es_subdireccion_rol):
+            proyectos_qs = queryset_proyectos_compartidos(usuario)
+            tareas_qs = queryset_tareas_compartidas(usuario)
+        else:
+            alcance = 'todas'
+            proyectos_qs = proyectos_base
+            tareas_qs = tareas_base
+
+        proyectos_qs = proyectos_qs.select_related(
             'eje', 'secretaria_responsable'
         ).prefetch_related('direcciones_intervinientes')
-        tareas_qs = queryset_tareas_visibles(usuario).select_related(
-            'proyecto', 'area_principal', 'direccion'
+        tareas_qs = tareas_qs.select_related(
+            'proyecto', 'proyecto__eje', 'area_principal', 'direccion'
         ).prefetch_related('areas_intervinientes', 'direcciones_invitadas')
 
-        # 2. Proyectos agrupados por estado con paleta diferenciada
+        # Filtros comunes / por rol
+        q = params.get('q', '').strip()
+        eje_id = params.get('eje', '').strip()
+        proyecto_id = params.get('proyecto', '').strip()
+        secretaria_id = params.get('secretaria', '').strip()
+        direccion_id = params.get('direccion', '').strip()
+        fecha_desde = params.get('fecha_desde', '').strip()
+        fecha_hasta = params.get('fecha_hasta', '').strip()
+        solo_prioritario = params.get('prioritario') == '1'
+        solo_vencidas = params.get('vencidas') == '1'
+
+        if q:
+            proyectos_qs = proyectos_qs.filter(
+                Q(nombre__icontains=q) | Q(descripcion__icontains=q)
+            )
+            tareas_qs = tareas_qs.filter(
+                Q(titulo__icontains=q) | Q(descripcion__icontains=q) | Q(proyecto__nombre__icontains=q)
+            )
+        if eje_id:
+            proyectos_qs = proyectos_qs.filter(eje_id=eje_id)
+            tareas_qs = tareas_qs.filter(proyecto__eje_id=eje_id)
+        if proyecto_id:
+            proyectos_qs = proyectos_qs.filter(pk=proyecto_id)
+            tareas_qs = tareas_qs.filter(proyecto_id=proyecto_id)
+        if secretaria_id and (es_rol_global or es_publico_rol):
+            proyectos_qs = proyectos_qs.filter(
+                Q(secretaria_responsable_id=secretaria_id)
+                | Q(direcciones_intervinientes__area_id=secretaria_id)
+                | Q(tareas__areas_intervinientes__id=secretaria_id)
+                | Q(tareas__direcciones_invitadas__area_id=secretaria_id)
+            ).distinct()
+            tareas_qs = tareas_qs.filter(
+                Q(area_principal_id=secretaria_id)
+                | Q(areas_intervinientes__id=secretaria_id)
+                | Q(direcciones_invitadas__area_id=secretaria_id)
+            ).distinct()
+        if direccion_id and (es_rol_global or es_secretaria_rol or es_direccion_rol):
+            proyectos_qs = proyectos_qs.filter(
+                Q(direcciones_intervinientes__id=direccion_id)
+                | Q(tareas__direccion_id=direccion_id)
+                | Q(tareas__direcciones_invitadas__id=direccion_id)
+            ).distinct()
+            tareas_qs = tareas_qs.filter(
+                Q(direccion_id=direccion_id) | Q(direcciones_invitadas__id=direccion_id)
+            ).distinct()
+        if fecha_desde:
+            proyectos_qs = proyectos_qs.filter(fecha_programada__gte=fecha_desde)
+            tareas_qs = tareas_qs.filter(fecha_limite__gte=fecha_desde)
+        if fecha_hasta:
+            proyectos_qs = proyectos_qs.filter(fecha_programada__lte=fecha_hasta)
+            tareas_qs = tareas_qs.filter(fecha_limite__lte=fecha_hasta)
+        if solo_prioritario and es_rol_global:
+            proyectos_qs = proyectos_qs.filter(es_prioritario_intendencia=True)
+            tareas_qs = tareas_qs.filter(
+                Q(prioritario_intendencia=True) | Q(proyecto__es_prioritario_intendencia=True)
+            )
+        if solo_vencidas and not es_publico_rol:
+            hoy = date.today()
+            proyectos_qs = proyectos_qs.filter(fecha_programada__lt=hoy).exclude(
+                estado__in=[Proyecto.Estado.FINALIZADO, Proyecto.Estado.CANCELADO]
+            )
+            tareas_qs = tareas_qs.filter(fecha_limite__lt=hoy).exclude(
+                estado=Tarea.ESTADO_FINALIZADA
+            )
+
+        # 1. KPIs recalculados sobre el queryset filtrado
+        hoy = date.today()
+        context['kpis'] = {
+            'total': tareas_qs.count(),
+            'pendientes': tareas_qs.filter(estado=Tarea.ESTADO_PENDIENTE).count(),
+            'en_ejecucion': tareas_qs.filter(estado=Tarea.ESTADO_EN_EJECUCION).count(),
+            'bloqueadas': tareas_qs.filter(estado=Tarea.ESTADO_BLOQUEADA).count(),
+            'para_validar': tareas_qs.filter(estado=Tarea.ESTADO_PARA_VALIDAR).count(),
+            'finalizadas': tareas_qs.filter(estado=Tarea.ESTADO_FINALIZADA).count(),
+            'vencidas': tareas_qs.filter(fecha_limite__lt=hoy).exclude(estado=Tarea.ESTADO_FINALIZADA).count(),
+        }
+
+        # Parámetros compartidos para arrastrar filtros al hacer clic en "Ver los N ->"
+        base_proy_params = {}
+        base_tarea_params = {}
+        if q:
+            base_proy_params['q'] = q
+            base_tarea_params['q'] = q
+        if eje_id:
+            base_proy_params['eje'] = eje_id
+            base_tarea_params['eje'] = eje_id
+        if proyecto_id:
+            base_tarea_params['proyecto'] = proyecto_id
+        if secretaria_id and (es_rol_global or es_publico_rol):
+            base_proy_params['secretaria'] = secretaria_id
+            base_tarea_params['area'] = secretaria_id
+        if direccion_id and (es_rol_global or es_secretaria_rol or es_direccion_rol):
+            base_proy_params['direccion'] = direccion_id
+            base_tarea_params['direccion'] = direccion_id
+        if fecha_desde:
+            base_proy_params['fecha_desde'] = fecha_desde
+            base_tarea_params['fecha_desde'] = fecha_desde
+        if fecha_hasta:
+            base_proy_params['fecha_hasta'] = fecha_hasta
+            base_tarea_params['fecha_hasta'] = fecha_hasta
+        if solo_prioritario and es_rol_global:
+            base_proy_params['prioritario'] = '1'
+            base_tarea_params['prioritario'] = '1'
+        if solo_vencidas and not es_publico_rol:
+            base_tarea_params['vencidas'] = '1'
+        if alcance in ('propias', 'supervision', 'compartidas'):
+            if alcance == 'propias':
+                base_proy_params['bandeja'] = 'mia'
+                base_tarea_params['bandeja'] = 'mia'
+            elif alcance == 'supervision':
+                base_proy_params['bandeja'] = 'compartidas'
+                base_tarea_params['bandeja'] = 'supervision'
+            elif alcance == 'compartidas':
+                base_proy_params['bandeja'] = 'compartidas'
+                base_tarea_params['bandeja'] = 'compartidas'
+
+        # 2. Proyectos agrupados por estado (máximo LIMITE_COLUMNA por columna)
         estados_proy_config = [
             (Proyecto.Estado.PLANIFICADO, 'Planificado', '#475569', '#f8fafc', 'fa-compass-drafting'),
             (Proyecto.Estado.EN_EJECUCION, 'En Ejecución', '#0284c7', '#f0f9ff', 'fa-gears'),
@@ -97,10 +249,16 @@ class PanelEjecutivoView(PermisoRequeridoMixin, TemplateView):
             (Proyecto.Estado.PARA_VALIDAR, 'Para Validar', '#7c3aed', '#f5f3ff', 'fa-shield-halved'),
             (Proyecto.Estado.FINALIZADO, 'Finalizado', '#16a34a', '#f0fdf4', 'fa-circle-check'),
         ]
+        if es_publico_rol:
+            estados_proy_config = [c for c in estados_proy_config if c[0] == Proyecto.Estado.FINALIZADO]
+
         proyectos_por_estado = []
+        proy_list_url = reverse('gestion:proyecto_list')
         for est_cod, est_nom, color_hex, color_bg, icono in estados_proy_config:
-            items = list(proyectos_qs.filter(estado=est_cod)[:8])
-            total_est = proyectos_qs.filter(estado=est_cod).count()
+            qs_est = proyectos_qs.filter(estado=est_cod)
+            total_est = qs_est.count()
+            items = list(qs_est[:self.LIMITE_COLUMNA])
+            q_params = {**base_proy_params, 'estado': est_cod}
             proyectos_por_estado.append({
                 'codigo': est_cod,
                 'nombre': est_nom,
@@ -109,11 +267,13 @@ class PanelEjecutivoView(PermisoRequeridoMixin, TemplateView):
                 'icono': icono,
                 'total': total_est,
                 'items': items,
+                'hay_mas': total_est > self.LIMITE_COLUMNA,
+                'url_ver_todos': f"{proy_list_url}?{urlencode(q_params)}",
             })
         context['proyectos_por_estado'] = proyectos_por_estado
         context['total_proyectos_visibles'] = proyectos_qs.count()
 
-        # 3. Tareas agrupadas por estado con paleta diferenciada
+        # 3. Tareas agrupadas por estado (máximo LIMITE_COLUMNA por columna)
         estados_tarea_config = [
             (Tarea.ESTADO_PENDIENTE, 'Pendiente', '#64748b', '#f8fafc', 'fa-hourglass-start'),
             (Tarea.ESTADO_EN_EJECUCION, 'En Ejecución', '#0284c7', '#f0f9ff', 'fa-spinner'),
@@ -121,10 +281,16 @@ class PanelEjecutivoView(PermisoRequeridoMixin, TemplateView):
             (Tarea.ESTADO_PARA_VALIDAR, 'Para Validar', '#7c3aed', '#f5f3ff', 'fa-clipboard-check'),
             (Tarea.ESTADO_FINALIZADA, 'Finalizada', '#16a34a', '#f0fdf4', 'fa-circle-check'),
         ]
+        if es_publico_rol:
+            estados_tarea_config = [c for c in estados_tarea_config if c[0] == Tarea.ESTADO_FINALIZADA]
+
         tareas_por_estado = []
+        tareas_list_url = reverse('tareas_lista')
         for est_cod, est_nom, color_hex, color_bg, icono in estados_tarea_config:
-            items = list(tareas_qs.filter(estado=est_cod)[:8])
-            total_est = tareas_qs.filter(estado=est_cod).count()
+            qs_est = tareas_qs.filter(estado=est_cod)
+            total_est = qs_est.count()
+            items = list(qs_est[:self.LIMITE_COLUMNA])
+            q_params = {**base_tarea_params, 'estado': est_cod}
             tareas_por_estado.append({
                 'codigo': est_cod,
                 'nombre': est_nom,
@@ -133,26 +299,57 @@ class PanelEjecutivoView(PermisoRequeridoMixin, TemplateView):
                 'icono': icono,
                 'total': total_est,
                 'items': items,
+                'hay_mas': total_est > self.LIMITE_COLUMNA,
+                'url_ver_todos': f"{tareas_list_url}?{urlencode(q_params)}",
             })
         context['tareas_por_estado'] = tareas_por_estado
 
-        # 4. Proyectos y Tareas Compartidos / Colaborativos
-        context['proyectos_compartidos'] = list(
-            proyectos_qs.filter(
-                Q(direcciones_intervinientes__isnull=False) | Q(tareas__es_otra=True)
-            ).distinct()[:8]
-        )
-        context['tareas_compartidas'] = list(
-            tareas_qs.filter(
-                Q(es_otra=True) | Q(direcciones_invitadas__isnull=False) | Q(areas_intervinientes__isnull=False)
-            ).distinct()[:8]
+        # 4. Indicadores de Proyectos y Tareas Compartidos / Colaborativos (sin duplicar bloques)
+        proy_comp_qs = proyectos_qs.filter(
+            Q(direcciones_intervinientes__isnull=False) | Q(tareas__es_otra=True)
+        ).distinct()
+        tareas_comp_qs = tareas_qs.filter(
+            Q(es_otra=True) | Q(direcciones_invitadas__isnull=False) | Q(areas_intervinientes__isnull=False)
+        ).distinct()
+        context['proyectos_compartidos_ids'] = set(proy_comp_qs.values_list('pk', flat=True))
+        context['proyectos_compartidos_count'] = proy_comp_qs.count()
+        context['tareas_compartidas_count'] = tareas_comp_qs.count()
+
+        # 5. Alertas rápidas de gestión (para Intendencia / Asesoría)
+        context['proyectos_por_validar'] = list(proyectos_qs.filter(estado=Proyecto.Estado.PARA_VALIDAR)[:self.LIMITE_COLUMNA])
+        context['tareas_por_validar'] = list(tareas_qs.filter(estado=Tarea.ESTADO_PARA_VALIDAR)[:self.LIMITE_COLUMNA])
+        context['tareas_vencidas_recientes'] = list(
+            tareas_qs.filter(fecha_limite__lt=hoy).exclude(estado=Tarea.ESTADO_FINALIZADA)[:self.LIMITE_COLUMNA]
         )
 
-        # 5. Alertas rápidas de gestión (prioritarias / por validar)
-        context['tareas_por_validar'] = tareas_qs.filter(estado=Tarea.ESTADO_PARA_VALIDAR)[:5]
-        context['tareas_vencidas_recientes'] = tareas_qs.filter(
-            fecha_limite__lt=date.today()
-        ).exclude(estado=Tarea.ESTADO_FINALIZADA)[:5]
+        # 6. Catálogos y flags para barra de filtros según rol
+        context['es_rol_global_panel'] = es_rol_global
+        context['es_secretaria_panel'] = es_secretaria_rol
+        context['es_direccion_panel'] = es_direccion_rol
+        context['es_subdireccion_panel'] = es_subdireccion_rol
+        context['es_publico_panel'] = es_publico_rol
+        context['es_validador_panel'] = rol in (PerfilUsuario.Rol.INTENDENCIA, PerfilUsuario.Rol.ASESORIA)
+        context['mostrar_supervision_panel'] = mostrar_sup
+        context['limite_columna'] = self.LIMITE_COLUMNA
+
+        context['ejes_filtro'] = Eje.objects.filter(activo=True).order_by('nombre')
+        context['proyectos_filtro'] = proyectos_base.order_by('nombre')
+        if es_rol_global or es_publico_rol:
+            context['secretarias_filtro'] = Area.objects.filter(activo=True).order_by('nombre')
+        else:
+            context['secretarias_filtro'] = Area.objects.none()
+
+        if es_rol_global:
+            context['direcciones_filtro'] = Direccion.objects.filter(activo=True).select_related('area', 'padre').order_by('area__nombre', 'orden', 'nombre')
+        elif es_secretaria_rol or es_direccion_rol:
+            context['direcciones_filtro'] = dependencias_permitidas_para_usuario(usuario, incluir_propia=True).select_related('area', 'padre')
+        else:
+            context['direcciones_filtro'] = Direccion.objects.none()
+
+        context['filtros_activos'] = params
+        context['hay_filtros_activos'] = any(
+            params.get(k) for k in ('q', 'eje', 'proyecto', 'secretaria', 'direccion', 'fecha_desde', 'fecha_hasta', 'prioritario', 'vencidas')
+        ) or alcance != 'todas'
 
         return context
 
@@ -269,10 +466,24 @@ class TareasListView(PermisoRequeridoMixin, ScopeTareaQuerysetMixin, ListView):
         if fecha_hasta:
             qs = qs.filter(fecha_limite__lte=fecha_hasta)
 
-        # Orden automático por prioridad_orden (vencida no finalizada -> prioritaria -> resto) y fecha
+        # Orden por estado operativo (Pendiente -> En Ejecución -> Bloqueada -> Para Validar -> Finalizada),
+        # y dentro de cada estado: vencidas/prioritarias primero y fecha límite ascendente
+        orden_estados = {
+            Tarea.ESTADO_PENDIENTE: 0,
+            Tarea.ESTADO_EN_EJECUCION: 1,
+            Tarea.ESTADO_BLOQUEADA: 2,
+            Tarea.ESTADO_PARA_VALIDAR: 3,
+            Tarea.ESTADO_FINALIZADA: 4,
+        }
         tareas_ordenadas = sorted(
             qs,
-            key=lambda t: (t.prioridad_orden, t.fecha_limite or date.max, -t.id)
+            key=lambda t: (
+                orden_estados.get(t.estado, 9),
+                0 if t.esta_vencida else 1,
+                0 if t.prioritario_intendencia else 1,
+                t.fecha_limite or date.max,
+                -t.id,
+            )
         )
         return tareas_ordenadas
 
@@ -287,8 +498,14 @@ class TareasListView(PermisoRequeridoMixin, ScopeTareaQuerysetMixin, ListView):
         context['count_bandeja_mia'] = queryset_tareas_propias(user).count() if usa_bandejas else 0
         context['count_bandeja_supervision'] = queryset_tareas_supervision(user).count() if mostrar_sup else 0
         context['count_bandeja_compartidas'] = queryset_tareas_compartidas(user).count() if usa_bandejas else 0
+        params_sin_page = self.request.GET.copy()
+        params_sin_page.pop('page', None)
+        context['querystring_sin_page'] = params_sin_page.urlencode()
+        rol_u = get_rol(user)
+        es_sup_fin = rol_u in (PerfilUsuario.Rol.ASESORIA, PerfilUsuario.Rol.INTENDENCIA)
         context['tareas_editables_ids'] = {
-            t.pk for t in context['tareas'] if puede(user, 'editar_tarea', t)
+            t.pk for t in context['tareas']
+            if puede(user, 'editar_tarea', t) and (t.estado != Tarea.ESTADO_FINALIZADA or es_sup_fin)
         }
         context['proyectos'] = queryset_proyectos_visibles(user).order_by('nombre')
         context['ejes'] = Eje.objects.filter(activo=True).order_by('nombre')
@@ -415,8 +632,9 @@ class TareaUpdateView(PermisoRequeridoMixin, UpdateView):
             return denegar_permiso(request, "No tiene permisos para modificar la estructura o presupuesto de esta tarea. Puede registrar avances desde Seguimiento.")
 
         # Regla 2: Si está 'PARA_VALIDAR' y no es rol superior, queda en modo solo lectura estricto
-        if rol in (PerfilUsuario.Rol.SECRETARIA, PerfilUsuario.Rol.DIRECCION, PerfilUsuario.Rol.SUBDIRECCION) and tarea.estado == Tarea.ESTADO_PARA_VALIDAR:
-            messages.warning(request, f'La tarea "#{tarea.id}" está en revisión ("Para Validar") y se encuentra en modo solo lectura.')
+        if rol not in (PerfilUsuario.Rol.ASESORIA, PerfilUsuario.Rol.INTENDENCIA) and tarea.estado in (Tarea.ESTADO_PARA_VALIDAR, Tarea.ESTADO_FINALIZADA):
+            estado_txt = 'Finalizada' if tarea.estado == Tarea.ESTADO_FINALIZADA else 'Para Validar'
+            messages.warning(request, f'La tarea "#{tarea.id}" está en estado "{estado_txt}" y se encuentra en modo solo lectura.')
             return redirect('tarea_seguimiento', pk=tarea.pk)
 
         return super().dispatch(request, *args, **kwargs)
@@ -437,6 +655,8 @@ class TareaUpdateView(PermisoRequeridoMixin, UpdateView):
         # Inyectar usuario actual para auditoría (AuditLog)
         form.instance._current_user = self.request.user
         response = super().form_valid(form)
+        if self.object.estado in (Tarea.ESTADO_EN_EJECUCION, Tarea.ESTADO_PARA_VALIDAR, Tarea.ESTADO_FINALIZADA):
+            verificar_inicio_automatico_proyecto(self.object.proyecto, self.request.user)
         if self.object.estado == Tarea.ESTADO_FINALIZADA:
             verificar_cierre_automatico_proyecto(self.object.proyecto, self.request.user)
         messages.success(self.request, "Tarea actualizada exitosamente.")
@@ -471,17 +691,15 @@ class SeguimientoView(PermisoRequeridoMixin, View):
         tarea = get_object_or_404(Tarea, pk=pk)
         if not puede(request.user, 'ver_tarea', tarea):
             return HttpResponseForbidden("No tiene permisos para visualizar el seguimiento de esta tarea.")
+        marcar_notificaciones_leidas_por_url(
+            request.user,
+            reverse('tarea_seguimiento', kwargs={'pk': tarea.pk})
+        )
         comentarios = tarea.comentarios.select_related('autor').prefetch_related('archivos').all().order_by('-created_at')
         archivos = tarea.archivos.all().order_by('-subido_el')
 
-        # Determinar el firmante sugerido por defecto
-        quien_default = ""
-        if hasattr(request.user, 'perfil') and request.user.perfil.area:
-            quien_default = request.user.perfil.area.nombre
-        elif request.user.get_full_name():
-            quien_default = request.user.get_full_name()
-        else:
-            quien_default = request.user.username
+        # Firmante institucional automático (nombre + secretaría/dirección/subdirección)
+        quien_default = formatear_firmante_usuario(request.user)
 
         actualizacion_form = ActualizacionSeguimientoForm(initial={'quien_comenta': quien_default})
         seguimiento_rapido_form = SeguimientoRapidoForm(
@@ -537,6 +755,11 @@ class SeguimientoView(PermisoRequeridoMixin, View):
         reconducciones_tarea = tarea.reconducciones.select_related('creado_por').all()
         auditorias = tarea.auditorias.select_related('usuario').all()[:20]
 
+        puede_modificar_estado_actual = (
+            tarea.estado != Tarea.ESTADO_FINALIZADA
+            or rol in (PerfilUsuario.Rol.ASESORIA, PerfilUsuario.Rol.INTENDENCIA)
+        )
+
         return render(request, 'gestion/tareas/seguimiento_modal.html', {
             'tarea': tarea,
             'comentarios': comentarios,
@@ -548,16 +771,26 @@ class SeguimientoView(PermisoRequeridoMixin, View):
             'reconducciones_tarea': reconducciones_tarea,
             'auditorias': auditorias,
             'es_prioritario_bloqueado': es_prio_bloqueado,
-            'puede_finalizar_directo': puede(request.user, 'finalizar_tarea', tarea),
-            'puede_enviar_validar': puede(request.user, 'actualizar_seguimiento_tarea', tarea),
-            'puede_actualizar_seguimiento': puede(request.user, 'actualizar_seguimiento_tarea', tarea),
-            'puede_editar_tarea': puede(request.user, 'editar_tarea', tarea),
+            'puede_finalizar_directo': puede(request.user, 'finalizar_tarea', tarea) and puede_modificar_estado_actual,
+            'puede_enviar_validar': puede(request.user, 'actualizar_seguimiento_tarea', tarea) and puede_modificar_estado_actual,
+            'puede_actualizar_seguimiento': puede(request.user, 'actualizar_seguimiento_tarea', tarea) and puede_modificar_estado_actual,
+            'puede_editar_tarea': puede(request.user, 'editar_tarea', tarea) and puede_modificar_estado_actual,
             'puede_validar_tarea': puede(request.user, 'validar_tarea', tarea),
         })
 
     def post(self, request, pk):
         tarea = get_object_or_404(Tarea, pk=pk)
         tipo_accion = request.POST.get('tipo_accion')
+
+        if (
+            tarea.estado == Tarea.ESTADO_FINALIZADA
+            and get_rol(request.user) not in (PerfilUsuario.Rol.ASESORIA, PerfilUsuario.Rol.INTENDENCIA)
+            and tipo_accion in ('actualizar_seguimiento', 'finalizar_tarea', 'enviar_validar')
+        ):
+            return denegar_permiso(
+                request,
+                "Esta tarea ya está Finalizada. Únicamente Asesoría Técnica o Intendencia pueden editarla."
+            )
 
         if tipo_accion == 'finalizar_tarea':
             if not puede(request.user, 'finalizar_tarea', tarea):
@@ -627,14 +860,7 @@ class SeguimientoView(PermisoRequeridoMixin, View):
                         cambios.append(f"Pagado: ${obj.monto_pagado:,.2f}")
 
                     texto_comentario = f"[{ ' | '.join(cambios) }]\n{mensaje_txt}" if cambios else mensaje_txt
-                    quien = (seg_form.cleaned_data.get('quien_comenta') or '').strip()
-                    if not quien:
-                        if hasattr(request.user, 'perfil') and request.user.perfil.direccion:
-                            quien = request.user.perfil.direccion.nombre
-                        elif hasattr(request.user, 'perfil') and request.user.perfil.area:
-                            quien = request.user.perfil.area.nombre
-                        else:
-                            quien = request.user.get_full_name() or request.user.username
+                    quien = formatear_firmante_usuario(request.user)
 
                     comentario = ComentarioActualizacion.objects.create(
                         tarea=obj,
@@ -659,6 +885,21 @@ class SeguimientoView(PermisoRequeridoMixin, View):
                             tipo_mime=f.content_type or '',
                         )
                         archivos_guardados += 1
+
+                if seg_form.cleaned_data.get('requiere_respuesta'):
+                    notificar_usuarios(
+                        usuarios_superiores_para_respuesta(obj, request.user),
+                        Notificacion.Tipo.SEGUIMIENTO,
+                        f"Requiere respuesta: {obj.titulo}",
+                        f"{request.user.get_full_name() or request.user.username} solicitó respuesta/intervención en '#{obj.id} - {obj.titulo}': {mensaje_txt[:150]}",
+                        url_destino=reverse('tarea_seguimiento', kwargs={'pk': obj.pk}),
+                        excluir_user=request.user,
+                    )
+
+                if obj.estado in (Tarea.ESTADO_EN_EJECUCION, Tarea.ESTADO_PARA_VALIDAR, Tarea.ESTADO_FINALIZADA):
+                    inicio_auto = verificar_inicio_automatico_proyecto(obj.proyecto, request.user)
+                    if inicio_auto == Proyecto.Estado.EN_EJECUCION:
+                        messages.info(request, f'El proyecto "{obj.proyecto.nombre}" pasó automáticamente a "En Ejecución".')
 
                 if obj.estado == Tarea.ESTADO_PARA_VALIDAR and prev_estado != Tarea.ESTADO_PARA_VALIDAR:
                     notificar_usuarios(
@@ -690,6 +931,15 @@ class SeguimientoView(PermisoRequeridoMixin, View):
             comentario = get_object_or_404(ComentarioActualizacion, id=comentario_id, tarea=tarea)
             comentario.resuelto = True
             comentario.save()
+            if comentario.autor and comentario.autor_id != request.user.pk:
+                notificar_usuarios(
+                    [comentario.autor],
+                    Notificacion.Tipo.SEGUIMIENTO,
+                    f"Requerimiento resuelto: {tarea.titulo}",
+                    f"{request.user.get_full_name() or request.user.username} marcó como resuelto tu requerimiento en '#{tarea.id} - {tarea.titulo}'.",
+                    url_destino=reverse('tarea_seguimiento', kwargs={'pk': tarea.pk}),
+                    excluir_user=request.user,
+                )
             messages.success(request, "Requerimiento marcado como resuelto.")
             return redirect('tarea_seguimiento', pk=tarea.pk)
 
@@ -1667,22 +1917,166 @@ class DependenciasCascadaApiView(LoginRequiredMixin, View):
 class NotificacionesListView(PermisoRequeridoMixin, View):
     """
     Bandeja de notificaciones del usuario autenticado:
-    muestra solicitudes de validación, aprobaciones, rechazos, asignaciones y agenda.
+    separa activas (pendientes/leídas) de archivadas, con paginación y filtros por categoría.
     """
     def get(self, request):
-        notifs = Notificacion.objects.filter(usuario=request.user).order_by('leida', '-creada_en')[:100]
-        no_leidas = Notificacion.objects.filter(usuario=request.user, leida=False).count()
+        rol = get_rol(request.user)
+        es_rol_global = rol in (
+            PerfilUsuario.Rol.DEV,
+            PerfilUsuario.Rol.INTENDENCIA,
+            PerfilUsuario.Rol.ASESORIA,
+        )
+        base_activas = Notificacion.objects.filter(usuario=request.user, archivada=False)
+        base_archivadas = Notificacion.objects.filter(usuario=request.user, archivada=True)
+
+        no_leidas = base_activas.filter(leida=False).count()
+        leidas_count = base_activas.filter(leida=True).count()
+        archivadas_count = base_archivadas.count()
+        total_todas = base_activas.count()
+
+        estado_filtro = request.GET.get('estado', 'todas')
+        if estado_filtro not in ('todas', 'pendientes', 'leidas', 'archivadas'):
+            estado_filtro = 'todas'
+        tipo_filtro = request.GET.get('tipo', '').strip()
+
+        if estado_filtro == 'archivadas':
+            qs = base_archivadas
+        elif estado_filtro == 'pendientes':
+            qs = base_activas.filter(leida=False)
+        elif estado_filtro == 'leidas':
+            qs = base_activas.filter(leida=True)
+        else:
+            qs = base_activas
+
+        if tipo_filtro == 'VALIDACION':
+            qs = qs.filter(tipo__in=[
+                Notificacion.Tipo.PARA_VALIDAR,
+                Notificacion.Tipo.VALIDACION_APROBADA,
+                Notificacion.Tipo.VALIDACION_RECHAZADA,
+            ])
+        elif tipo_filtro == 'ASIGNACION':
+            qs = qs.filter(tipo__in=[
+                Notificacion.Tipo.TAREA_PENDIENTE,
+                Notificacion.Tipo.PROYECTO_PLANIFICADO,
+            ])
+        elif tipo_filtro in (Notificacion.Tipo.AGENDA, Notificacion.Tipo.SEGUIMIENTO, Notificacion.Tipo.PARA_VALIDAR):
+            qs = qs.filter(tipo=tipo_filtro)
+
+        q = request.GET.get('q', '').strip()
+        fecha_desde = request.GET.get('fecha_desde', '').strip()
+        fecha_hasta = request.GET.get('fecha_hasta', '').strip()
+        sec_id = request.GET.get('secretaria', '').strip() if es_rol_global else ''
+        dir_id = request.GET.get('direccion', '').strip() if es_rol_global else ''
+        proy_id = request.GET.get('proyecto', '').strip() if es_rol_global else ''
+
+        if q:
+            qs = qs.filter(Q(titulo__icontains=q) | Q(mensaje__icontains=q))
+        if fecha_desde:
+            try:
+                dt_fd = timezone.make_aware(datetime.combine(date.fromisoformat(fecha_desde[:10]), time.min))
+                qs = qs.filter(creada_en__gte=dt_fd)
+            except ValueError:
+                pass
+        if fecha_hasta:
+            try:
+                dt_fh = timezone.make_aware(datetime.combine(date.fromisoformat(fecha_hasta[:10]), time.max))
+                qs = qs.filter(creada_en__lte=dt_fh)
+            except ValueError:
+                pass
+
+        if proy_id:
+            proy_obj = Proyecto.objects.filter(pk=proy_id).first()
+            t_ids = Tarea.objects.filter(proyecto_id=proy_id).values_list('pk', flat=True)
+            urls = {
+                reverse('gestion:proyecto_detail', kwargs={'pk': proy_id}),
+                f"{reverse('gestion:evento_create')}?proyecto={proy_id}",
+            }
+            urls.update(reverse('tarea_seguimiento', kwargs={'pk': tid}) for tid in t_ids)
+            filtro_proy = Q(url_destino__in=urls)
+            if proy_obj:
+                filtro_proy |= Q(titulo__icontains=proy_obj.nombre) | Q(mensaje__icontains=proy_obj.nombre)
+            qs = qs.filter(filtro_proy)
+
+        if sec_id:
+            p_ids = Proyecto.objects.filter(
+                Q(secretaria_responsable_id=sec_id) | Q(direcciones_intervinientes__area_id=sec_id)
+            ).values_list('pk', flat=True).distinct()
+            t_ids = Tarea.objects.filter(
+                Q(area_principal_id=sec_id)
+                | Q(areas_intervinientes__id=sec_id)
+                | Q(direcciones_invitadas__area_id=sec_id)
+            ).values_list('pk', flat=True).distinct()
+            urls_sec = {reverse('gestion:proyecto_detail', kwargs={'pk': pid}) for pid in p_ids}
+            urls_sec.update(f"{reverse('gestion:evento_create')}?proyecto={pid}" for pid in p_ids)
+            urls_sec.update(reverse('tarea_seguimiento', kwargs={'pk': tid}) for tid in t_ids)
+            qs = qs.filter(url_destino__in=urls_sec)
+
+        if dir_id:
+            p_ids = Proyecto.objects.filter(
+                Q(direcciones_intervinientes__id=dir_id)
+                | Q(tareas__direccion_id=dir_id)
+                | Q(tareas__direcciones_invitadas__id=dir_id)
+            ).values_list('pk', flat=True).distinct()
+            t_ids = Tarea.objects.filter(
+                Q(direccion_id=dir_id) | Q(direcciones_invitadas__id=dir_id)
+            ).values_list('pk', flat=True).distinct()
+            urls_dir = {reverse('gestion:proyecto_detail', kwargs={'pk': pid}) for pid in p_ids}
+            urls_dir.update(f"{reverse('gestion:evento_create')}?proyecto={pid}" for pid in p_ids)
+            urls_dir.update(reverse('tarea_seguimiento', kwargs={'pk': tid}) for tid in t_ids)
+            qs = qs.filter(url_destino__in=urls_dir)
+
+        paginator = Paginator(qs.order_by('leida', '-creada_en'), 15)
+        page_obj = paginator.get_page(request.GET.get('page'))
+        params_sin_page = request.GET.copy()
+        params_sin_page.pop('page', None)
+
         return render(request, 'gestion/notificaciones/notificaciones_lista.html', {
-            'notificaciones': notifs,
+            'notificaciones': page_obj.object_list,
+            'page_obj': page_obj,
+            'querystring_sin_page': params_sin_page.urlencode(),
             'no_leidas_count': no_leidas,
+            'leidas_count': leidas_count,
+            'archivadas_count': archivadas_count,
+            'total_todas': total_todas,
+            'estado_filtro': estado_filtro,
+            'tipo_filtro': tipo_filtro,
+            'es_rol_global_notif': es_rol_global,
+            'secretarias_filtro': Area.objects.filter(activo=True).order_by('nombre') if es_rol_global else Area.objects.none(),
+            'direcciones_filtro': Direccion.objects.filter(activo=True).select_related('area', 'padre').order_by('area__nombre', 'orden', 'nombre') if es_rol_global else Direccion.objects.none(),
+            'proyectos_filtro': Proyecto.objects.order_by('nombre') if es_rol_global else Proyecto.objects.none(),
+            'filtros_activos': request.GET,
         })
 
     def post(self, request):
         accion = request.POST.get('accion')
         if accion == 'marcar_todas':
-            Notificacion.objects.filter(usuario=request.user, leida=False).update(leida=True)
+            Notificacion.objects.filter(usuario=request.user, archivada=False, leida=False).update(leida=True)
             messages.success(request, "Todas las notificaciones fueron marcadas como leídas.")
             return redirect('notificaciones_lista')
+
+        if accion == 'archivar_leidas':
+            archivadas = Notificacion.objects.filter(
+                usuario=request.user, archivada=False, leida=True
+            ).update(archivada=True)
+            messages.info(request, f"Se archivaron {archivadas} notificación(es) leídas.")
+            return redirect('notificaciones_lista')
+
+        if accion == 'archivar_una':
+            notif_id = request.POST.get('notificacion_id')
+            notif = get_object_or_404(Notificacion, pk=notif_id, usuario=request.user)
+            notif.leida = True
+            notif.archivada = True
+            notif.save(update_fields=['leida', 'archivada'])
+            messages.info(request, "Notificación archivada.")
+            return redirect('notificaciones_lista')
+
+        if accion == 'desarchivar':
+            notif_id = request.POST.get('notificacion_id')
+            notif = get_object_or_404(Notificacion, pk=notif_id, usuario=request.user)
+            notif.archivada = False
+            notif.save(update_fields=['archivada'])
+            messages.success(request, "Notificación restaurada.")
+            return redirect(f"{reverse('notificaciones_lista')}?estado=archivadas")
 
         if accion == 'marcar_leida':
             notif_id = request.POST.get('notificacion_id')

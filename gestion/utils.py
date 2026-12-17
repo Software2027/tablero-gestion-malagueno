@@ -930,6 +930,78 @@ def notificar_usuarios(usuarios, tipo: str, titulo: str, mensaje: str, url_desti
         Notificacion.objects.bulk_create(lote)
 
 
+def marcar_notificaciones_leidas_por_url(user, url_destino: str) -> int:
+    """
+    Marca como leídas las notificaciones pendientes del usuario cuya url_destino
+    coincide con la vista que acaba de abrir, evitando alertas fantasma.
+    """
+    if not user or not getattr(user, 'is_authenticated', False) or not url_destino:
+        return 0
+    return Notificacion.objects.filter(
+        usuario=user,
+        leida=False,
+        url_destino=url_destino,
+    ).update(leida=True)
+
+
+def usuarios_superiores_para_respuesta(tarea: Tarea, excluir_user=None):
+    """
+    Devuelve los responsables superiores directos de la tarea (Dirección titular/padre y Secretaría)
+    a quienes notificar cuando un seguimiento marca 'Requiere respuesta'.
+    No notifica a Asesoría Técnica si no está involucrada en la tarea.
+    """
+    filtros = Q()
+    if tarea.direccion_id:
+        filtros |= Q(perfil__direccion_id=tarea.direccion_id)
+        if tarea.direccion and tarea.direccion.padre_id:
+            filtros |= Q(perfil__direccion_id=tarea.direccion.padre_id)
+    if tarea.area_principal_id:
+        filtros |= Q(
+            perfil__rol=PerfilUsuario.Rol.SECRETARIA,
+            perfil__secretaria_id=tarea.area_principal_id,
+        ) | Q(
+            perfil__rol=PerfilUsuario.Rol.SECRETARIA,
+            perfil__area_id=tarea.area_principal_id,
+        )
+    if not filtros:
+        return []
+    qs = User.objects.filter(is_active=True, perfil__activo=True).filter(filtros).distinct()
+    if excluir_user and getattr(excluir_user, 'pk', None):
+        qs = qs.exclude(pk=excluir_user.pk)
+    return list(qs)
+
+
+def formatear_firmante_usuario(user) -> str:
+    """
+    Genera la etiqueta institucional no editable para 'Quién registra / Área':
+    Nombre y Apellido — Dependencia (Secretaría).
+    """
+    if not user or not getattr(user, 'is_authenticated', False):
+        return ""
+    nombre = (user.get_full_name() or user.username or "").strip()
+    if user.is_superuser:
+        return f"{nombre} — DEV (Soporte Técnico)"[:150]
+    perfil = getattr(user, 'perfil', None)
+    if not perfil:
+        return nombre[:150]
+
+    sec = perfil.secretaria or perfil.area
+    dep = perfil.direccion
+    if dep and sec:
+        if dep.padre_id:
+            area_txt = f"{dep.nombre} ({dep.padre.nombre} · {sec.codigo})"
+        else:
+            area_txt = f"{dep.nombre} ({sec.codigo})"
+    elif dep:
+        area_txt = dep.nombre
+    elif sec:
+        area_txt = sec.nombre
+    else:
+        area_txt = perfil.get_rol_display()
+
+    return f"{nombre} — {area_txt}"[:150]
+
+
 def permisos_context(request) -> Dict[str, Any]:
     """
     Context processor global para exponer el rol, los permisos de navegación
@@ -1107,6 +1179,23 @@ def calcular_semaforo_proyecto(proyecto: Proyecto) -> Dict[str, Any]:
     }
 
 
+def verificar_inicio_automatico_proyecto(proyecto, usuario_ejecutor=None):
+    """
+    Si el proyecto está en estado PLANIFICADO y alguna de sus tareas inicia ejecución
+    (pasa a EN_EJECUCION, PARA_VALIDAR o FINALIZADA), pasa el proyecto automáticamente
+    a EN_EJECUCION y completa fecha_inicio_real si estaba vacía.
+    """
+    if not proyecto or proyecto.estado != Proyecto.Estado.PLANIFICADO:
+        return None
+    proyecto.estado = Proyecto.Estado.EN_EJECUCION
+    if not proyecto.fecha_inicio_real:
+        proyecto.fecha_inicio_real = date.today()
+    if usuario_ejecutor is not None:
+        proyecto._current_user = usuario_ejecutor
+    proyecto.save()
+    return Proyecto.Estado.EN_EJECUCION
+
+
 def verificar_cierre_automatico_proyecto(proyecto, usuario_ejecutor=None):
     """
     Al finalizarse todas las tareas activas de un proyecto:
@@ -1136,14 +1225,6 @@ def verificar_cierre_automatico_proyecto(proyecto, usuario_ejecutor=None):
             Notificacion.Tipo.PARA_VALIDAR,
             f"Proyecto listo para validar: {proyecto.nombre}",
             f"Todas las tareas de '{proyecto.nombre}' finalizaron y el proyecto pasó automáticamente a 'Para Validar'.",
-            url_destino=url_proy,
-            excluir_user=usuario_ejecutor,
-        )
-        notificar_usuarios(
-            usuarios_por_roles(PerfilUsuario.Rol.ASESORIA),
-            Notificacion.Tipo.AGENDA,
-            f"Evaluar Agenda para proyecto: {proyecto.nombre}",
-            f"Todas las tareas de '{proyecto.nombre}' finalizaron. Validá el cierre y programá un evento en Agenda si aplica.",
             url_destino=url_proy,
             excluir_user=None,
         )

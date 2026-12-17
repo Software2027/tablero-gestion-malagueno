@@ -534,3 +534,161 @@ class MatrizPermisosTestCase(TestCase):
             'mensaje': 'Tramite dentro del devengado',
         })
         self.assertTrue(form_tramite_ok.is_valid(), form_tramite_ok.errors)
+
+        t_fin_prio = Tarea.objects.create(
+            proyecto=self.proy_a,
+            titulo='Tarea Prio Finalizada',
+            area_principal=self.area_a,
+            direccion=self.dir_a,
+            estado=Tarea.ESTADO_FINALIZADA,
+            prioritario_intendencia=True,
+        )
+        form_fin = SeguimientoRapidoForm(instance=t_fin_prio, usuario=self.u_sec)
+        choices_dict = dict(form_fin.fields['estado'].choices)
+        self.assertIn(Tarea.ESTADO_FINALIZADA, choices_dict)
+        self.assertTrue(form_fin.fields['estado'].disabled)
+
+        # SECRETARIA no ve el formulario editable en tarea FINALIZADA; ASESORIA sí
+        self.client.force_login(self.u_sec)
+        resp_fin_sec = self.client.get(reverse('tarea_seguimiento', kwargs={'pk': t_fin_prio.pk}))
+        self.assertNotContains(resp_fin_sec, 'Registrar Seguimiento')
+        self.assertContains(resp_fin_sec, 'Finalizada')
+
+        self.client.force_login(self.u_ase)
+        resp_fin_ase = self.client.get(reverse('tarea_seguimiento', kwargs={'pk': t_fin_prio.pk}))
+        self.assertContains(resp_fin_ase, 'Registrar Seguimiento')
+
+    def test_panel_ejecutivo_filtros_por_rol_y_limite_columnas(self):
+        """PanelEjecutivoView filtra según rol, limita a 5 por columna con 'Ver los N' y restringe a PUBLICO."""
+        for i in range(6):
+            Proyecto.objects.create(
+                eje=self.eje,
+                nombre=f'Proy En Ejecucion {i}',
+                secretaria_responsable=self.area_a,
+                estado=Proyecto.Estado.EN_EJECUCION,
+            )
+
+        # 1. INTENDENCIA: ve filtros globales, límite 5 de 6 y link 'Ver los 6'
+        self.client.force_login(self.u_int)
+        resp_int = self.client.get(reverse('panel_ejecutivo'))
+        self.assertEqual(resp_int.status_code, 200)
+        self.assertContains(resp_int, 'panelFiltroSecretaria')
+        self.assertContains(resp_int, 'Mostrando 5 de 6')
+        self.assertContains(resp_int, 'Ver los 6')
+
+        # Con filtro por otra secretaría no debe mostrar los 6 proyectos EN_EJECUCION de area_a
+        resp_int_fil = self.client.get(reverse('panel_ejecutivo') + f'?secretaria={self.area_b.pk}')
+        grupo_en_ej = next(g for g in resp_int_fil.context['proyectos_por_estado'] if g['codigo'] == Proyecto.Estado.EN_EJECUCION)
+        self.assertEqual(grupo_en_ej['total'], 0)
+
+        # 2. SECRETARIA: ve filtro de Alcance y NO ve selector de Secretaría global
+        self.client.force_login(self.u_sec)
+        resp_sec = self.client.get(reverse('panel_ejecutivo'))
+        self.assertEqual(resp_sec.status_code, 200)
+        self.assertNotContains(resp_sec, 'id="panelFiltroSecretaria"')
+        self.assertContains(resp_sec, 'Solo Mi Bandeja / Propios')
+
+        # 3. PUBLICO: solo columna Finalizado (sin columnas operativas)
+        self.client.force_login(self.u_pub)
+        resp_pub = self.client.get(reverse('panel_ejecutivo'))
+        self.assertEqual(resp_pub.status_code, 200)
+        self.assertContains(resp_pub, 'Finalizado')
+        self.assertNotContains(resp_pub, 'Para Validar')
+
+    def test_flujo_notificaciones_autolectura_y_respuestas(self):
+        """Valida notificación de 'requiere_respuesta', auto-lectura al abrir destino y filtros del centro."""
+        from gestion.models import ComentarioActualizacion
+        proy_plan = Proyecto.objects.create(
+            eje=self.eje,
+            nombre='Proyecto Planificado Inicio Auto',
+            secretaria_responsable=self.area_a,
+            estado=Proyecto.Estado.PLANIFICADO,
+        )
+        t_notif = Tarea.objects.create(
+            proyecto=proy_plan,
+            titulo='Tarea Notif Respuesta',
+            area_principal=self.area_a,
+            direccion=self.dir_a,
+            estado=Tarea.ESTADO_PENDIENTE,
+        )
+
+        # 1. Dirección envía seguimiento marcando requiere_respuesta=True -> notifica a Secretaría y pasa proyecto a EN_EJECUCION
+        self.client.force_login(self.u_dir)
+        resp_seg = self.client.post(reverse('tarea_seguimiento', kwargs={'pk': t_notif.pk}), {
+            'tipo_accion': 'actualizar_seguimiento',
+            'estado': Tarea.ESTADO_EN_EJECUCION,
+            'porcentaje_general': '30',
+            'porcentaje_fisico': '30',
+            'monto_devengado': '0',
+            'monto_pagado': '0',
+            'pagos_en_tramite': '0',
+            'mensaje': 'Necesitamos definición técnica',
+            'requiere_respuesta': 'on',
+        })
+        self.assertEqual(resp_seg.status_code, 302)
+        proy_plan.refresh_from_db()
+        self.assertEqual(proy_plan.estado, Proyecto.Estado.EN_EJECUCION)
+        self.assertIsNotNone(proy_plan.fecha_inicio_real)
+        self.assertTrue(
+            Notificacion.objects.filter(usuario=self.u_sec, leida=False, tipo=Notificacion.Tipo.SEGUIMIENTO).exists()
+        )
+        self.assertFalse(
+            Notificacion.objects.filter(usuario=self.u_ase, tipo=Notificacion.Tipo.SEGUIMIENTO).exists()
+        )
+
+        # 2. Al abrir directamente la tarea, la notificación se marca leída automáticamente
+        self.client.force_login(self.u_sec)
+        self.client.get(reverse('tarea_seguimiento', kwargs={'pk': t_notif.pk}))
+        self.assertFalse(
+            Notificacion.objects.filter(
+                usuario=self.u_sec,
+                leida=False,
+                url_destino=reverse('tarea_seguimiento', kwargs={'pk': t_notif.pk}),
+            ).exists()
+        )
+
+        # 3. Al resolver el requerimiento, notifica al autor (u_dir)
+        com = ComentarioActualizacion.objects.filter(tarea=t_notif, requiere_respuesta=True).first()
+        self.client.post(reverse('tarea_seguimiento', kwargs={'pk': t_notif.pk}), {
+            'tipo_accion': 'resolver_requerimiento',
+            'comentario_id': com.pk,
+        })
+        self.assertTrue(
+            Notificacion.objects.filter(usuario=self.u_dir, leida=False, titulo__icontains='Requerimiento resuelto').exists()
+        )
+
+        # 4. Filtros, paginación y archivar_leidas en Centro de Notificaciones
+        resp_pend = self.client.get(reverse('notificaciones_lista') + '?estado=pendientes')
+        self.assertEqual(resp_pend.status_code, 200)
+        self.assertContains(resp_pend, 'Pendientes sin leer')
+        self.client.force_login(self.u_sec)
+        self.client.post(reverse('notificaciones_lista'), {'accion': 'archivar_leidas'})
+        self.assertFalse(Notificacion.objects.filter(usuario=self.u_sec, leida=True, archivada=False).exists())
+        resp_arch = self.client.get(reverse('notificaciones_lista') + '?estado=archivadas')
+        self.assertEqual(resp_arch.status_code, 200)
+        self.assertContains(resp_arch, 'Archivadas (')
+
+        # 5. Roles globales (INTENDENCIA / ASESORIA) pueden filtrar notificaciones por secretaría, dirección y proyecto
+        proy_b_fil = Proyecto.objects.create(
+            eje=self.eje,
+            nombre='Proyecto B Filtro Notif',
+            secretaria_responsable=self.area_b,
+        )
+        Notificacion.objects.create(
+            usuario=self.u_int,
+            tipo=Notificacion.Tipo.PARA_VALIDAR,
+            titulo='Validar Proyecto A',
+            mensaje='Detalle A',
+            url_destino=reverse('gestion:proyecto_detail', kwargs={'pk': proy_plan.pk}),
+        )
+        Notificacion.objects.create(
+            usuario=self.u_int,
+            tipo=Notificacion.Tipo.PARA_VALIDAR,
+            titulo='Validar Proyecto B',
+            mensaje='Detalle B',
+            url_destino=reverse('gestion:proyecto_detail', kwargs={'pk': proy_b_fil.pk}),
+        )
+        self.client.force_login(self.u_int)
+        resp_int_fil = self.client.get(reverse('notificaciones_lista') + f'?secretaria={self.area_a.pk}&proyecto={proy_plan.pk}')
+        self.assertContains(resp_int_fil, 'Validar Proyecto A')
+        self.assertNotContains(resp_int_fil, 'Validar Proyecto B')

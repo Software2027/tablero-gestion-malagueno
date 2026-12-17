@@ -24,20 +24,10 @@
 
         <a href="{% url 'gestion:proyecto_list' %}" class="nav-btn {% if 'proyecto_' in request.resolver_match.url_name or 'ampliacion_' in request.resolver_match.url_name %}active{% endif %}">
             <i class="fa-solid fa-diagram-project fa-fw"></i> <span>Proyectos</span>
-            {% if proyectos_alerta_count > 0 %}
-            <span class="nav-alert-badge" title="{{ proyectos_alerta_count }} proyecto(s) planificado(s)">
-                <i class="fa-solid fa-bell"></i> {{ proyectos_alerta_count }}
-            </span>
-            {% endif %}
         </a>
 
         <a href="{% url 'tareas_lista' %}" class="nav-btn {% if 'tarea' in request.resolver_match.url_name %}active{% endif %}">
             <i class="fa-solid fa-list-check fa-fw"></i> <span>Tareas de gestión</span>
-            {% if tareas_alerta_count > 0 %}
-            <span class="nav-alert-badge" title="{{ tareas_alerta_count }} tarea(s) pendiente(s)">
-                <i class="fa-solid fa-bell"></i> {{ tareas_alerta_count }}
-            </span>
-            {% endif %}
         </a>
 
         {% if puede_ver_agenda %}

@@ -27,6 +27,7 @@ from .utils import (
     queryset_proyectos_propios, queryset_proyectos_compartidos,
     dependencias_permitidas_para_usuario,
     calcular_semaforo_proyecto,
+    marcar_notificaciones_leidas_por_url,
 )
 
 ROLES_GESTION_PRIORIDAD = (
@@ -207,10 +208,19 @@ class ProyectoListView(PermisoRequeridoMixin, ListView):
         if fecha_hasta:
             qs = qs.filter(fecha_programada__lte=fecha_hasta)
 
-        # Orden por prioridad: vencidos (0) -> prioritarios (1) -> resto (2), luego fecha_programada
+        # Orden por estado operativo (Planificado -> En Ejecución -> Bloqueado -> Para Validar -> Finalizado -> Cancelado),
+        # y dentro de cada estado por prioridad_orden y fecha_programada ascendente
+        orden_estados = {
+            Proyecto.Estado.PLANIFICADO: 0,
+            Proyecto.Estado.EN_EJECUCION: 1,
+            Proyecto.Estado.BLOQUEADO: 2,
+            Proyecto.Estado.PARA_VALIDAR: 3,
+            Proyecto.Estado.FINALIZADO: 4,
+            Proyecto.Estado.CANCELADO: 5,
+        }
         proyectos_ordenados = sorted(
             qs,
-            key=lambda p: (p.prioridad_orden, p.fecha_programada or date.max, -p.id)
+            key=lambda p: (orden_estados.get(p.estado, 9), p.prioridad_orden, p.fecha_programada or date.max, -p.id)
         )
         return proyectos_ordenados
 
@@ -228,6 +238,12 @@ class ProyectoListView(PermisoRequeridoMixin, ListView):
         context['direcciones'] = Direccion.objects.filter(activo=True).select_related('area').order_by('area__nombre', 'nombre')
         context['estados'] = Proyecto.Estado.choices
         context['filtros_activos'] = self.request.GET
+        context['proyectos_editables_ids'] = {
+            p.pk for p in context['proyectos'] if puede(user, 'editar_proyecto', p)
+        }
+        params_sin_page = self.request.GET.copy()
+        params_sin_page.pop('page', None)
+        context['querystring_sin_page'] = params_sin_page.urlencode()
         return context
 
 
@@ -267,6 +283,10 @@ class ProyectoDetailView(PermisoRequeridoMixin, DetailView):
         proyecto = self.object
         usuario = self.request.user
         rol = get_rol(usuario)
+        marcar_notificaciones_leidas_por_url(
+            usuario,
+            reverse('gestion:proyecto_detail', kwargs={'pk': proyecto.pk})
+        )
 
         tareas_proy = proyecto.tareas.filter(archivado=False).select_related(
             'area_principal', 'direccion', 'barrio_principal'
@@ -478,6 +498,16 @@ class ProyectoAccionView(PermisoRequeridoMixin, View):
             proyecto.save()
             estado_prio = "marcado como PRIORITARIO" if proyecto.es_prioritario_intendencia else "desmarcado como prioritario"
             messages.success(request, f'Proyecto {estado_prio} para Intendencia.')
+
+        if accion in ('finalizar', 'validar_aprobar') and proyecto.estado == Proyecto.Estado.FINALIZADO:
+            notificar_usuarios(
+                usuarios_por_roles(PerfilUsuario.Rol.ASESORIA),
+                Notificacion.Tipo.AGENDA,
+                f"Proyecto finalizado — Evaluar Agenda: {proyecto.nombre}",
+                f"El proyecto '{proyecto.nombre}' fue finalizado. Podés programar un evento en Agenda si aplica.",
+                url_destino=f"{reverse('gestion:evento_create')}?proyecto={proyecto.pk}",
+                excluir_user=request.user,
+            )
 
         if accion in ('finalizar', 'validar_aprobar') and request.POST.get('ir_agenda') == '1' and puede(request.user, 'gestionar_agenda'):
             return redirect(f"{reverse('gestion:evento_create')}?proyecto={proyecto.pk}")

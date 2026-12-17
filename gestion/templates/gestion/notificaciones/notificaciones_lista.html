@@ -4,10 +4,52 @@
 {% block title %}Notificaciones{% endblock %}
 
 {% block content %}
+<style>
+    .tabla-paginacion {
+        padding: 14px 4px 2px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 12px;
+        font-size: 13px;
+        color: #64748b;
+        border-top: 1px solid #e2e8f0;
+        margin-top: 14px;
+    }
+    .paginacion-controles {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+    }
+    .paginacion-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 6px 12px;
+        border-radius: 8px;
+        border: 1px solid #e2e8f0;
+        background: #ffffff;
+        color: #334155;
+        font-size: 12.5px;
+        font-weight: 600;
+        text-decoration: none;
+    }
+    .paginacion-btn:hover {
+        background: #f8fafc;
+        border-color: #cbd5e1;
+    }
+    .paginacion-btn.disabled {
+        opacity: 0.45;
+        pointer-events: none;
+        background: #f8fafc;
+    }
+</style>
+
 <header>
     <div>
         <h2><i class="fa-solid fa-bell fa-fw" style="color: var(--color-primary);"></i> Centro de Notificaciones</h2>
-        <p>Avisos de validaciones pendientes, aprobaciones, rechazos, asignaciones y agenda</p>
+        <p>Bandeja única de avisos: validaciones requeridas, asignaciones, respuestas y agenda</p>
     </div>
     <div class="actions">
         {% if no_leidas_count > 0 %}
@@ -15,7 +57,16 @@
             {% csrf_token %}
             <input type="hidden" name="accion" value="marcar_todas">
             <button type="submit" class="btn btn-primary">
-                <i class="fa-solid fa-check-double fa-fw"></i> Marcar todas como leídas ({{ no_leidas_count }})
+                <i class="fa-solid fa-check-double fa-fw"></i> Marcar todas leídas ({{ no_leidas_count }})
+            </button>
+        </form>
+        {% endif %}
+        {% if leidas_count > 0 and estado_filtro != 'archivadas' %}
+        <form method="post" style="display: inline;" onsubmit="return confirm('¿Mover al archivo las notificaciones ya leídas?');">
+            {% csrf_token %}
+            <input type="hidden" name="accion" value="archivar_leidas">
+            <button type="submit" class="btn alt">
+                <i class="fa-solid fa-box-archive fa-fw"></i> Archivar leídas ({{ leidas_count }})
             </button>
         </form>
         {% endif %}
@@ -24,6 +75,109 @@
         </a>
     </div>
 </header>
+
+<!-- PESTAÑAS DE ESTADO Y FILTROS POR CATEGORÍA -->
+<div class="panel" style="margin-bottom: 16px; padding: 14px 16px;">
+    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <a href="{% url 'notificaciones_lista' %}?estado=todas{% if tipo_filtro %}&tipo={{ tipo_filtro }}{% endif %}"
+               class="btn {% if estado_filtro == 'todas' %}btn-primary{% else %}alt{% endif %}" style="font-size: 12.5px; padding: 7px 14px;">
+                Todas ({{ total_todas }})
+            </a>
+            <a href="{% url 'notificaciones_lista' %}?estado=pendientes{% if tipo_filtro %}&tipo={{ tipo_filtro }}{% endif %}"
+               class="btn {% if estado_filtro == 'pendientes' %}btn-primary{% else %}alt{% endif %}" style="font-size: 12.5px; padding: 7px 14px;">
+                <i class="fa-solid fa-circle-dot fa-fw" style="{% if estado_filtro != 'pendientes' %}color: #ef4444;{% endif %}"></i>
+                Pendientes sin leer ({{ no_leidas_count }})
+            </a>
+            <a href="{% url 'notificaciones_lista' %}?estado=leidas{% if tipo_filtro %}&tipo={{ tipo_filtro }}{% endif %}"
+               class="btn {% if estado_filtro == 'leidas' %}btn-primary{% else %}alt{% endif %}" style="font-size: 12.5px; padding: 7px 14px;">
+                Leídas ({{ leidas_count }})
+            </a>
+            <a href="{% url 'notificaciones_lista' %}?estado=archivadas{% if tipo_filtro %}&tipo={{ tipo_filtro }}{% endif %}"
+               class="btn {% if estado_filtro == 'archivadas' %}btn-primary{% else %}alt{% endif %}" style="font-size: 12.5px; padding: 7px 14px;">
+                <i class="fa-solid fa-box-archive fa-fw"></i> Archivadas ({{ archivadas_count }})
+            </a>
+        </div>
+
+        <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: 12px;">
+            <span class="muted" style="font-weight: 700; margin-right: 4px;">Categoría:</span>
+            <a href="{% url 'notificaciones_lista' %}?estado={{ estado_filtro }}"
+               class="btn {% if not tipo_filtro %}btn-primary{% else %}alt{% endif %}" style="font-size: 11.5px; padding: 4px 10px;">Todas</a>
+            <a href="{% url 'notificaciones_lista' %}?estado={{ estado_filtro }}&tipo=PARA_VALIDAR"
+               class="btn {% if tipo_filtro == 'PARA_VALIDAR' %}btn-primary{% else %}alt{% endif %}" style="font-size: 11.5px; padding: 4px 10px;">Para Validar</a>
+            <a href="{% url 'notificaciones_lista' %}?estado={{ estado_filtro }}&tipo=VALIDACION"
+               class="btn {% if tipo_filtro == 'VALIDACION' %}btn-primary{% else %}alt{% endif %}" style="font-size: 11.5px; padding: 4px 10px;">Validaciones</a>
+            <a href="{% url 'notificaciones_lista' %}?estado={{ estado_filtro }}&tipo=ASIGNACION"
+               class="btn {% if tipo_filtro == 'ASIGNACION' %}btn-primary{% else %}alt{% endif %}" style="font-size: 11.5px; padding: 4px 10px;">Asignaciones</a>
+            <a href="{% url 'notificaciones_lista' %}?estado={{ estado_filtro }}&tipo=AGENDA"
+               class="btn {% if tipo_filtro == 'AGENDA' %}btn-primary{% else %}alt{% endif %}" style="font-size: 11.5px; padding: 4px 10px;">Agenda</a>
+            <a href="{% url 'notificaciones_lista' %}?estado={{ estado_filtro }}&tipo=SEGUIMIENTO"
+               class="btn {% if tipo_filtro == 'SEGUIMIENTO' %}btn-primary{% else %}alt{% endif %}" style="font-size: 11.5px; padding: 4px 10px;">Respuestas / Avisos</a>
+        </div>
+    </div>
+
+    <!-- FILTROS ADICIONALES (TEXTO, FECHAS Y PARA ROLES SUPERIORES: SECRETARÍA / DIRECCIÓN / PROYECTO) -->
+    <form method="get" action="{% url 'notificaciones_lista' %}" style="margin-top: 12px; padding-top: 12px; border-top: 1px solid #f1f5f9; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; align-items: end;">
+        <input type="hidden" name="estado" value="{{ estado_filtro }}">
+        {% if tipo_filtro %}<input type="hidden" name="tipo" value="{{ tipo_filtro }}">{% endif %}
+
+        <div class="field" style="margin: 0;">
+            <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Buscar</label>
+            <input type="text" name="q" value="{{ filtros_activos.q }}" class="form-input" placeholder="Título o detalle...">
+        </div>
+
+        {% if es_rol_global_notif %}
+        <div class="field" style="margin: 0;">
+            <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Secretaría</label>
+            <select id="notifFiltroSecretaria" name="secretaria" class="form-select">
+                <option value="">Todas las secretarías</option>
+                {% for s in secretarias_filtro %}
+                <option value="{{ s.pk }}" {% if filtros_activos.secretaria == s.pk|stringformat:"s" %}selected{% endif %}>{{ s.nombre }}</option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <div class="field" style="margin: 0;">
+            <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Dirección / Subdirección</label>
+            <select id="notifFiltroDireccion" name="direccion" class="form-select">
+                <option value="">Todas las dependencias</option>
+                {% for d in direcciones_filtro %}
+                <option value="{{ d.pk }}" data-area="{{ d.area_id }}" {% if filtros_activos.direccion == d.pk|stringformat:"s" %}selected{% endif %}>
+                    {% if d.padre_id %}↳ {% endif %}{{ d.nombre }} ({{ d.area.codigo }})
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <div class="field" style="margin: 0;">
+            <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Proyecto</label>
+            <select name="proyecto" class="form-select select-searchable" data-search-placeholder="Buscar proyecto...">
+                <option value="">Todos los proyectos</option>
+                {% for p in proyectos_filtro %}
+                <option value="{{ p.pk }}" {% if filtros_activos.proyecto == p.pk|stringformat:"s" %}selected{% endif %}>{{ p.nombre }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        {% endif %}
+
+        <div class="field" style="margin: 0;">
+            <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Desde</label>
+            <input type="date" name="fecha_desde" value="{{ filtros_activos.fecha_desde }}" class="form-input">
+        </div>
+
+        <div class="field" style="margin: 0;">
+            <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Hasta</label>
+            <input type="date" name="fecha_hasta" value="{{ filtros_activos.fecha_hasta }}" class="form-input">
+        </div>
+
+        <div style="display: flex; gap: 6px;">
+            <button type="submit" class="btn btn-primary" style="font-size: 12px; padding: 8px 12px; flex: 1;">
+                <i class="fa-solid fa-filter fa-fw"></i> Filtrar
+            </button>
+            <a href="{% url 'notificaciones_lista' %}?estado={{ estado_filtro }}" class="btn alt" style="font-size: 12px; padding: 8px 10px;">Limpiar</a>
+        </div>
+    </form>
+</div>
 
 <div class="panel">
     {% if notificaciones %}
@@ -47,10 +201,14 @@
                     {% if not n.leida %}
                         <span class="badge" style="background: #ef4444; color: #fff; font-size: 10px; padding: 2px 7px; border-radius: 999px; font-weight: 800;">Nueva</span>
                     {% endif %}
-                    <span class="badge" style="background: #f1f5f9; color: #475569; font-size: 10.5px; padding: 2px 8px; border-radius: 6px;">{{ n.get_tipo_display }}</span>
+                    {% if n.tipo == 'PARA_VALIDAR' or n.tipo == 'AGENDA' or n.tipo == 'TAREA_PENDIENTE' %}
+                        <span class="badge" style="background: #fef3c7; color: #92400e; font-size: 10px; padding: 2px 8px; border-radius: 6px; font-weight: 700;">Acción requerida</span>
+                    {% else %}
+                        <span class="badge" style="background: #f1f5f9; color: #475569; font-size: 10px; padding: 2px 8px; border-radius: 6px;">Informativa</span>
+                    {% endif %}
                 </div>
                 <p style="margin: 0 0 6px 0; font-size: 13px; color: #334155;">{{ n.mensaje }}</p>
-                <small class="muted"><i class="fa-regular fa-clock fa-fw"></i> {{ n.creada_en|date:"d/m/Y H:i" }}</small>
+                <small class="muted"><i class="fa-regular fa-clock fa-fw"></i> {{ n.creada_en|date:"d/m/Y H:i" }} · {{ n.get_tipo_display }}</small>
             </div>
 
             <div style="display: flex; gap: 8px; align-items: center;">
@@ -75,6 +233,25 @@
                     </button>
                 </form>
                 {% endif %}
+                {% if not n.archivada %}
+                <form method="post" style="display: inline;">
+                    {% csrf_token %}
+                    <input type="hidden" name="accion" value="archivar_una">
+                    <input type="hidden" name="notificacion_id" value="{{ n.pk }}">
+                    <button type="submit" class="btn alt" style="font-size: 12px; padding: 6px 10px;" title="Archivar notificación">
+                        <i class="fa-solid fa-box-archive fa-fw"></i>
+                    </button>
+                </form>
+                {% else %}
+                <form method="post" style="display: inline;">
+                    {% csrf_token %}
+                    <input type="hidden" name="accion" value="desarchivar">
+                    <input type="hidden" name="notificacion_id" value="{{ n.pk }}">
+                    <button type="submit" class="btn alt" style="font-size: 12px; padding: 6px 10px;" title="Restaurar notificación">
+                        <i class="fa-solid fa-box-open fa-fw"></i> Restaurar
+                    </button>
+                </form>
+                {% endif %}
             </div>
         </div>
         {% endfor %}
@@ -82,8 +259,54 @@
     {% else %}
     <div style="text-align: center; padding: 34px 16px;">
         <i class="fa-regular fa-bell-slash" style="font-size: 32px; color: #94a3b8; margin-bottom: 10px;"></i>
-        <p class="muted" style="margin: 0;">No tenés notificaciones registradas por el momento.</p>
+        <p class="muted" style="margin: 0;">No hay notificaciones para el filtro seleccionado.</p>
+    </div>
+    {% endif %}
+
+    <!-- Paginación -->
+    {% if page_obj %}
+    <div class="tabla-paginacion">
+        <div>
+            {% if page_obj.paginator.count > 0 %}
+                Mostrando <b>{{ page_obj.start_index }}</b> a <b>{{ page_obj.end_index }}</b> de <b>{{ page_obj.paginator.count }}</b> notificaciones
+            {% else %}
+                Sin notificaciones registradas
+            {% endif %}
+        </div>
+        <div class="paginacion-controles">
+            <a href="{% if page_obj.has_previous %}?page={{ page_obj.previous_page_number }}{% if querystring_sin_page %}&{{ querystring_sin_page }}{% endif %}{% else %}#{% endif %}"
+               class="paginacion-btn {% if not page_obj.has_previous %}disabled{% endif %}">
+                <i class="fa-solid fa-chevron-left fa-fw"></i> Anterior
+            </a>
+            <span style="font-weight: 700; color: #0f172a;">
+                Página {{ page_obj.number }} de {{ page_obj.paginator.num_pages }}
+            </span>
+            <a href="{% if page_obj.has_next %}?page={{ page_obj.next_page_number }}{% if querystring_sin_page %}&{{ querystring_sin_page }}{% endif %}{% else %}#{% endif %}"
+               class="paginacion-btn {% if not page_obj.has_next %}disabled{% endif %}">
+                Siguiente <i class="fa-solid fa-chevron-right fa-fw"></i>
+            </a>
+        </div>
     </div>
     {% endif %}
 </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const secEl = document.getElementById('notifFiltroSecretaria');
+    const dirEl = document.getElementById('notifFiltroDireccion');
+    if (!secEl || !dirEl) return;
+
+    function filtrarDeps() {
+        const areaId = secEl.value;
+        Array.from(dirEl.options).forEach(function (opt) {
+            if (!opt.value) return;
+            const visible = !areaId || opt.getAttribute('data-area') === areaId;
+            opt.hidden = !visible;
+            if (!visible && opt.selected) dirEl.value = '';
+        });
+    }
+    secEl.addEventListener('change', filtrarDeps);
+    filtrarDeps();
+});
+</script>
 {% endblock %}

@@ -172,6 +172,81 @@
         color: #0f172a;
         box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
     }
+    .select-search-wrap {
+        position: relative;
+    }
+    .select-search-trigger {
+        width: 100%;
+        text-align: left;
+        background: #ffffff;
+        border: 1px solid #cbd5e1;
+        border-radius: 8px;
+        padding: 8px 30px 8px 10px;
+        font-size: 13px;
+        color: #0f172a;
+        cursor: pointer;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        position: relative;
+    }
+    .select-search-trigger::after {
+        content: "\f078";
+        font-family: "Font Awesome 6 Free";
+        font-weight: 900;
+        font-size: 11px;
+        color: #64748b;
+        position: absolute;
+        right: 10px;
+        top: 50%;
+        transform: translateY(-50%);
+    }
+    .select-search-dropdown {
+        display: none;
+        position: absolute;
+        top: calc(100% + 4px);
+        left: 0;
+        right: 0;
+        min-width: 240px;
+        background: #ffffff;
+        border: 1px solid #cbd5e1;
+        border-radius: 10px;
+        box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
+        z-index: 1300;
+        padding: 8px;
+    }
+    .select-search-dropdown.open {
+        display: block;
+    }
+    .select-search-input {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 6px 10px;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        font-size: 12.5px;
+        margin-bottom: 6px;
+    }
+    .select-search-list {
+        max-height: 210px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+    }
+    .select-search-item {
+        padding: 6px 9px;
+        border-radius: 6px;
+        font-size: 12.5px;
+        color: #334155;
+        cursor: pointer;
+    }
+    .select-search-item:hover,
+    .select-search-item.selected {
+        background: #f0fdf4;
+        color: #15803d;
+        font-weight: 700;
+    }
 </style>
 {% endblock %}
 
@@ -198,6 +273,102 @@
         {% endif %}
     </div>
 </header>
+
+<!-- BARRA DE FILTROS DEL CALENDARIO -->
+<div class="panel" style="margin-bottom: 18px; padding: 14px 16px;">
+    <form id="agendaFiltroForm" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 10px; align-items: end;">
+        {% if not es_intendencia_agenda %}
+        <div class="field" style="margin: 0;">
+            <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Tipo</label>
+            <select id="agFiltroTipo" name="tipo" class="form-select">
+                <option value="todos">Todos (Eventos, Proyectos y Tareas)</option>
+                <option value="eventos">Solo Eventos de Agenda</option>
+                <option value="proyectos">Solo Proyectos Planificados</option>
+                <option value="tareas">Solo Tareas Planificadas</option>
+            </select>
+        </div>
+        {% else %}
+        <input type="hidden" id="agFiltroTipo" name="tipo" value="eventos">
+        {% endif %}
+
+        <div class="field" style="margin: 0;">
+            <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Estado Evento</label>
+            <select id="agFiltroEstado" name="estado" class="form-select">
+                <option value="">Todos los estados</option>
+                {% for est_cod, est_nom in estados_evento %}
+                <option value="{{ est_cod }}">{{ est_nom }}</option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <div class="field" style="margin: 0;">
+            <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Eje</label>
+            <select id="agFiltroEje" name="eje" class="form-select">
+                <option value="">Todos los ejes</option>
+                {% for e in ejes_filtro %}
+                <option value="{{ e.pk }}">{{ e.nombre }}</option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <div class="field" style="margin: 0;">
+            <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Proyecto</label>
+            <div class="select-search-wrap" id="agProyectoSearchWrap">
+                <select id="agFiltroProyecto" name="proyecto" style="display: none;">
+                    <option value="">Todos los proyectos</option>
+                    {% for p in proyectos_filtro %}
+                    <option value="{{ p.pk }}" data-eje="{{ p.eje_id }}">{{ p.nombre }}</option>
+                    {% endfor %}
+                </select>
+                <button type="button" id="agProyectoTrigger" class="select-search-trigger">Todos los proyectos</button>
+                <div id="agProyectoDropdown" class="select-search-dropdown">
+                    <input type="text" id="agProyectoSearchInput" class="select-search-input" placeholder="Buscar proyecto...">
+                    <div id="agProyectoSearchList" class="select-search-list"></div>
+                </div>
+            </div>
+        </div>
+
+        {% if es_rol_global_agenda %}
+        <div class="field" style="margin: 0;">
+            <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Secretaría</label>
+            <select id="agFiltroSecretaria" name="secretaria" class="form-select">
+                <option value="">Todas las secretarías</option>
+                {% for s in secretarias_filtro %}
+                <option value="{{ s.pk }}">{{ s.nombre }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="field" style="margin: 0;">
+            <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Dirección / Subdirección</label>
+            <select id="agFiltroDireccion" name="direccion" class="form-select">
+                <option value="">Todas las dependencias</option>
+                {% for d in direcciones_filtro %}
+                <option value="{{ d.pk }}" data-area="{{ d.area_id }}">{% if d.padre_id %}↳ {% endif %}{{ d.nombre }} ({{ d.area.codigo }})</option>
+                {% endfor %}
+            </select>
+        </div>
+        {% endif %}
+
+        <div class="field" style="margin: 0;">
+            <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Desde</label>
+            <input type="date" id="agFiltroDesde" name="fecha_desde" class="form-input">
+        </div>
+
+        <div class="field" style="margin: 0;">
+            <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Hasta</label>
+            <input type="date" id="agFiltroHasta" name="fecha_hasta" class="form-input">
+        </div>
+
+        <div style="display: flex; gap: 6px; align-items: center;">
+            <button type="submit" class="btn btn-primary" style="font-size: 12px; padding: 8px 12px; flex: 1;">
+                <i class="fa-solid fa-filter fa-fw"></i> Filtrar
+            </button>
+            <button type="button" id="agFiltroLimpiar" class="btn alt" style="font-size: 12px; padding: 8px 10px;">
+                Limpiar
+            </button>
+        </div>
+    </form>
+</div>
 
 <div class="agenda-layout-grid">
     <!-- CALENDARIO PRINCIPAL -->
@@ -342,5 +513,5 @@
 
 {% block extra_js %}
 <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.11/index.global.min.js"></script>
-<script src="{% static 'js/gestion/agenda_calendar.js' %}?v=2.0"></script>
+<script src="{% static 'js/gestion/agenda_calendar.js' %}?v=5.0"></script>
 {% endblock %}

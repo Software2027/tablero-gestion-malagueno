@@ -296,7 +296,7 @@
         {% csrf_token %}
         <input type="hidden" name="accion" value="validar_aprobar">
         <button type="submit" class="btn btn-primary" style="font-size: 12px;">
-            <i class="fa-solid fa-shield-check fa-fw"></i> Validar y Finalizar
+            <i class="fa-solid fa-check-double fa-fw"></i> Validar y Finalizar
         </button>
     </form>
     <form method="post" action="{% url 'gestion:proyecto_accion' proyecto.pk %}" style="display: inline-flex; gap: 6px; align-items: center;">

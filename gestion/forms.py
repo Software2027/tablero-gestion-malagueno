@@ -12,7 +12,8 @@ from .models import (
 )
 from .utils import (
     get_rol, _get_secretaria_usuario, _get_direccion_usuario,
-    queryset_proyectos_visibles, dependencias_permitidas_para_usuario
+    queryset_proyectos_visibles, dependencias_permitidas_para_usuario,
+    formatear_firmante_usuario,
 )
 
 
@@ -175,7 +176,7 @@ class TareaForm(forms.ModelForm):
 
             # 4. Regla Oficial de Negocio: Las tareas marcadas como prioritarias para Intendencia
             # no pueden ser finalizadas directamente por Secretaría/Dirección
-            if self.instance.pk and self.instance.prioritario_intendencia:
+            if self.instance.pk and self.instance.prioritario_intendencia and self.instance.estado != Tarea.ESTADO_FINALIZADA:
                 self.fields['estado'].choices = [
                     c for c in Tarea.ESTADOS_CHOICES if c[0] != Tarea.ESTADO_FINALIZADA
                 ]
@@ -184,8 +185,8 @@ class TareaForm(forms.ModelForm):
                     "seleccione 'Para Validar' para que Intendencia/Asesoría audite y certifique su finalización formal."
                 )
 
-        # Regla 2: Si la tarea está en estado 'PARA_VALIDAR' y es rol operativo, queda en solo lectura
-        if self.instance.pk and self.instance.estado == Tarea.ESTADO_PARA_VALIDAR and es_operativo:
+        # Regla 2: Si la tarea está en estado 'PARA_VALIDAR' o 'FINALIZADA' y es rol operativo, queda en solo lectura
+        if self.instance.pk and self.instance.estado in (Tarea.ESTADO_PARA_VALIDAR, Tarea.ESTADO_FINALIZADA) and es_operativo:
             for field_name in self.fields:
                 self.fields[field_name].disabled = True
             self.fields['observaciones'].help_text = "La tarea está en revisión (Solo Lectura) a la espera de validación superior."
@@ -381,13 +382,17 @@ class SeguimientoRapidoForm(forms.ModelForm):
             PerfilUsuario.Rol.SUBDIRECCION,
         )
         if es_operativo and self.instance and self.instance.pk:
-            if self.instance.prioritario_intendencia:
+            if self.instance.prioritario_intendencia and self.instance.estado != Tarea.ESTADO_FINALIZADA:
                 self.fields['estado'].choices = [
                     c for c in Tarea.ESTADOS_CHOICES if c[0] != Tarea.ESTADO_FINALIZADA
                 ]
-            if self.instance.estado == Tarea.ESTADO_PARA_VALIDAR:
+            if self.instance.estado in (Tarea.ESTADO_PARA_VALIDAR, Tarea.ESTADO_FINALIZADA):
                 for fn in self.fields:
                     self.fields[fn].disabled = True
+
+        if self.usuario and getattr(self.usuario, 'is_authenticated', False):
+            self.fields['quien_comenta'].initial = formatear_firmante_usuario(self.usuario)
+            self.fields['quien_comenta'].disabled = True
 
     def clean(self):
         cleaned = super().clean()

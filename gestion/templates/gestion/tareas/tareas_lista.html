@@ -68,7 +68,7 @@
             </div>
 
             <div>
-                <select name="proyecto" class="filter-select">
+                <select name="proyecto" class="filter-select select-searchable" data-search-placeholder="Buscar proyecto...">
                     <option value="">Todos los proyectos</option>
                     {% for p in proyectos %}
                         <option value="{{ p.id }}" {% if request.GET.proyecto == p.id|stringformat:"i" %}selected{% endif %}>{{ p.nombre }}</option>
@@ -146,22 +146,126 @@
 </div>
 
 <!-- TABLA DE RESULTADOS -->
+<style>
+    .acciones-dropdown-wrap {
+        position: relative;
+        display: inline-block;
+    }
+    .acciones-dots-btn {
+        width: 34px;
+        height: 34px;
+        border-radius: 8px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: #475569;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        transition: background .15s, border-color .15s, color .15s;
+    }
+    .acciones-dots-btn:hover,
+    .acciones-dots-btn.active {
+        background: #f1f5f9;
+        border-color: #cbd5e1;
+        color: #0f172a;
+    }
+    .acciones-menu {
+        display: none;
+        position: fixed;
+        min-width: 185px;
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        box-shadow: 0 12px 30px rgba(15, 23, 42, 0.14);
+        padding: 6px;
+        z-index: 1500;
+        text-align: left;
+    }
+    .acciones-menu.open {
+        display: block;
+    }
+    .acciones-menu-item {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        padding: 8px 10px;
+        border: none;
+        background: transparent;
+        border-radius: 7px;
+        font-size: 12.5px;
+        font-weight: 600;
+        color: #334155;
+        text-decoration: none;
+        cursor: pointer;
+        box-sizing: border-box;
+    }
+    .acciones-menu-item:hover {
+        background: #f8fafc;
+        color: #0f172a;
+    }
+    .acciones-menu-item.danger {
+        color: #dc2626;
+    }
+    .acciones-menu-item.danger:hover {
+        background: #fef2f2;
+    }
+    .tabla-paginacion {
+        padding: 14px 4px 2px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 12px;
+        font-size: 13px;
+        color: #64748b;
+        border-top: 1px solid #e2e8f0;
+        margin-top: 12px;
+    }
+    .paginacion-controles {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+    }
+    .paginacion-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 6px 12px;
+        border-radius: 8px;
+        border: 1px solid #e2e8f0;
+        background: #ffffff;
+        color: #334155;
+        font-size: 12.5px;
+        font-weight: 600;
+        text-decoration: none;
+    }
+    .paginacion-btn:hover {
+        background: #f8fafc;
+        border-color: #cbd5e1;
+    }
+    .paginacion-btn.disabled {
+        opacity: 0.45;
+        pointer-events: none;
+        background: #f8fafc;
+    }
+</style>
+
 <div class="panel">
     <div class="table-scroll">
         <table>
             <thead>
                 <tr>
-                    <th style="width: 65px;">Prioridad</th>
-                    <th>Proyecto</th>
-                    <th>Título</th>
-                    <th>Secretaría</th>
-                    <th>Dirección</th>
-                    <th>Fecha Programada</th>
+                    <th style="width: 60px; text-align: center;">Prioridad</th>
+                    <th>Título / Proyecto</th>
+                    <th>Área / Dirección</th>
+                    <th>Fecha</th>
                     <th>Estado</th>
                     <th>Avance</th>
                     <th>Monto (MCA / Pagado)</th>
                     <th>Barrio</th>
-                    <th style="text-align: right; min-width: 190px;">Acciones</th>
+                    <th style="width: 70px; text-align: center;">Acciones</th>
                 </tr>
             </thead>
             <tbody>
@@ -171,43 +275,40 @@
                         {% if t.esta_vencida %}
                             <i class="fa-solid fa-triangle-exclamation" style="color: #dc2626;" title="Vencida"></i>
                         {% endif %}
-                        {% if t.prioritario_intendencia or t.proyecto.es_prioritario_intendencia %}
-                            <i class="fa-solid fa-star" style="color: #e6a33e;" title="Proyecto/Tarea Prioritario"></i>
+                        {% if t.prioritario_intendencia %}
+                            <i class="fa-solid fa-star" style="color: #e6a33e;" title="Tarea Prioritaria para Intendencia"></i>
                         {% endif %}
-                        {% if not t.esta_vencida and not t.prioritario_intendencia and not t.proyecto.es_prioritario_intendencia %}
+                        {% if not t.esta_vencida and not t.prioritario_intendencia %}
                             <span class="pill" style="font-size: 10px;">{{ t.get_prioridad_display }}</span>
-                        {% endif %}
-                    </td>
-                    <td>
-                        {% if t.proyecto %}
-                        <a href="{% url 'gestion:proyecto_detail' t.proyecto.pk %}" style="font-size: 12px; font-weight: 700; color: #102b4f; text-decoration: none;">
-                            {{ t.proyecto.nombre }}
-                        </a>
-                        <div class="muted" style="font-size: 11px;">{{ t.proyecto.eje.nombre }}</div>
-                        {% else %}
-                        <span class="muted">—</span>
                         {% endif %}
                     </td>
                     <td>
                         <a href="{% url 'tarea_seguimiento' t.pk %}" class="task-name-link">
                             #{{ t.id }} · {{ t.titulo }}
                         </a>
-                        {% if t.es_otra %}
-                        <div><span class="pill" style="background: #e0f2fe; color: #0369a1; font-size: 10px;">es_otra</span></div>
-                        {% endif %}
+                        <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 3px;">
+                            {% if t.proyecto %}
+                            <a href="{% url 'gestion:proyecto_detail' t.proyecto.pk %}" style="font-size: 11.5px; color: #475569; text-decoration: none; font-weight: 600;">
+                                <i class="fa-solid fa-diagram-project fa-fw" style="color: #94a3b8;"></i> {{ t.proyecto.nombre }}
+                            </a>
+                            {% endif %}
+                            {% if t.es_otra %}
+                            <span class="pill" style="background: #e0f2fe; color: #0369a1; font-size: 10px; padding: 1px 6px;">Colaborativa</span>
+                            {% endif %}
+                        </div>
                     </td>
                     <td>
-                        <span style="font-weight: 700; color: {{ t.area_principal.color_identificador }};">
+                        <div style="font-weight: 700; font-size: 12px; color: {{ t.area_principal.color_identificador }};">
                             {{ t.area_principal.codigo }}
-                        </span>
-                    </td>
-                    <td>
-                        {{ t.direccion.nombre|default:"—" }}
+                        </div>
+                        <div class="muted" style="font-size: 11.5px;">
+                            {{ t.direccion.nombre|default:"Nivel Secretaría" }}
+                        </div>
                     </td>
                     <td>
                         {% if t.fecha_limite %}
-                            <div {% if t.esta_vencida %}style="color: var(--color-status-red); font-weight: 700;"{% endif %}>
-                                <i class="fa-regular fa-calendar-days fa-fw" style="margin-right: 3px;"></i>{{ t.fecha_limite|date:"d/m/Y" }}
+                            <div style="font-size: 12.5px; white-space: nowrap; {% if t.esta_vencida %}color: var(--color-status-red); font-weight: 700;{% endif %}">
+                                {{ t.fecha_limite|date:"d/m/Y" }}
                             </div>
                         {% else %}
                             <span class="muted">—</span>
@@ -227,54 +328,56 @@
                         {% endif %}
                     </td>
                     <td>
-                        <div style="font-size: 12px;">Gral: <b>{{ t.porcentaje_general }}%</b></div>
-                        <div style="font-size: 11px; color: var(--muted);">Fís: <b>{{ t.porcentaje_fisico }}%</b></div>
+                        <div style="font-size: 12px; white-space: nowrap;">Gral: <b>{{ t.porcentaje_general }}%</b></div>
+                        <div style="font-size: 11px; color: var(--muted); white-space: nowrap;">Fís: <b>{{ t.porcentaje_fisico }}%</b></div>
                     </td>
                     <td>
-                        <div style="font-size: 13px; font-weight: 700; color: var(--color-primary);">
+                        <div style="font-size: 12.5px; font-weight: 700; color: var(--color-primary); white-space: nowrap;">
                             ${{ t.monto_contractual_actualizado|floatformat:2 }}
                         </div>
-                        <div style="font-size: 11px; color: var(--muted);">
+                        <div style="font-size: 11px; color: var(--muted); white-space: nowrap;">
                             Pag: ${{ t.monto_pagado|floatformat:2 }}
                         </div>
                     </td>
-                    <td>
+                    <td style="font-size: 12px;">
                         {% if t.barrio_principal %}
                             <i class="fa-solid fa-location-dot" style="color: var(--color-primary); margin-right: 3px;"></i>{{ t.barrio_principal.nombre }}
                         {% else %}
                             <span class="muted">General</span>
                         {% endif %}
                     </td>
-                    <td style="text-align: right;">
-                        <div style="display: inline-flex; gap: 5px;">
-                            <a href="{% url 'tarea_seguimiento' t.pk %}" class="btn alt btn-sm" title="Seguimiento e historial">
-                                <i class="fa-solid fa-comments fa-fw"></i> Seguimiento
-                            </a>
-
-                            {% if t.estado == 'PARA_VALIDAR' and puede_validar_negocio %}
-                                <a href="{% url 'tarea_validar' t.pk %}" class="btn btn-sm" style="background: #7c3aed; color: #fff;" title="Validar resolución">
-                                    <i class="fa-solid fa-clipboard-check fa-fw"></i>
+                    <td style="text-align: center;">
+                        <div class="acciones-dropdown-wrap">
+                            <button type="button" class="acciones-dots-btn" aria-label="Acciones" title="Acciones">
+                                <i class="fa-solid fa-ellipsis"></i>
+                            </button>
+                            <div class="acciones-menu">
+                                <a href="{% url 'tarea_seguimiento' t.pk %}" class="acciones-menu-item">
+                                    <i class="fa-solid fa-comments fa-fw" style="color: #0284c7;"></i> Seguimiento
                                 </a>
-                            {% endif %}
-
-                            {% if t.pk in tareas_editables_ids %}
-                            <a href="{% url 'tarea_editar' t.pk %}" class="btn alt btn-sm" title="Editar tarea">
-                                <i class="fa-solid fa-pen-to-square fa-fw"></i>
-                            </a>
-
-                            <form method="post" action="{% url 'tarea_archivar' t.pk %}" style="display: inline;" onsubmit="return confirm('¿Confirma que desea archivar esta tarea?');">
-                                {% csrf_token %}
-                                <button type="submit" class="btn alt btn-sm" style="color: var(--color-status-red);" title="Archivar tarea">
-                                    <i class="fa-solid fa-trash-can fa-fw"></i>
-                                </button>
-                            </form>
-                            {% endif %}
+                                {% if t.estado == 'PARA_VALIDAR' and puede_validar_negocio %}
+                                <a href="{% url 'tarea_validar' t.pk %}" class="acciones-menu-item" style="color: #7c3aed;">
+                                    <i class="fa-solid fa-clipboard-check fa-fw"></i> Validar resolución
+                                </a>
+                                {% endif %}
+                                {% if t.pk in tareas_editables_ids %}
+                                <a href="{% url 'tarea_editar' t.pk %}" class="acciones-menu-item">
+                                    <i class="fa-solid fa-pen-to-square fa-fw" style="color: #475569;"></i> Editar tarea
+                                </a>
+                                <form method="post" action="{% url 'tarea_archivar' t.pk %}" style="margin: 0;" onsubmit="return confirm('¿Confirma que desea archivar esta tarea?');">
+                                    {% csrf_token %}
+                                    <button type="submit" class="acciones-menu-item danger">
+                                        <i class="fa-solid fa-trash-can fa-fw"></i> Archivar tarea
+                                    </button>
+                                </form>
+                                {% endif %}
+                            </div>
                         </div>
                     </td>
                 </tr>
                 {% empty %}
                 <tr>
-                    <td colspan="10">
+                    <td colspan="9">
                         <div class="empty">
                             <i class="fa-solid fa-folder-open fa-2x" style="color: var(--muted); margin-bottom: 8px; display: block;"></i>
                             No se encontraron tareas con los filtros seleccionados.
@@ -287,22 +390,71 @@
     </div>
 
     <!-- Paginación -->
-    {% if is_paginated %}
-    <div style="padding: 16px 0 0; display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--muted); border-top: 1px solid var(--border); margin-top: 14px;">
-        <div>Página {{ page_obj.number }} de {{ page_obj.paginator.num_pages }}</div>
-        <div style="display: flex; gap: 8px;">
-            {% if page_obj.has_previous %}
-                <a href="?page={{ page_obj.previous_page_number }}{% if request.GET.q %}&q={{ request.GET.q }}{% endif %}{% if request.GET.area %}&area={{ request.GET.area }}{% endif %}{% if request.GET.estado %}&estado={{ request.GET.estado }}{% endif %}{% if request.GET.prioridad %}&prioridad={{ request.GET.prioridad }}{% endif %}{% if request.GET.prioritario %}&prioritario={{ request.GET.prioritario }}{% endif %}{% if request.GET.vencidas %}&vencidas={{ request.GET.vencidas }}{% endif %}" class="btn alt btn-sm">
-                    <i class="fa-solid fa-arrow-left fa-fw"></i> Anterior
-                </a>
+    {% if page_obj %}
+    <div class="tabla-paginacion">
+        <div>
+            {% if page_obj.paginator.count > 0 %}
+                Mostrando <b>{{ page_obj.start_index }}</b> a <b>{{ page_obj.end_index }}</b> de <b>{{ page_obj.paginator.count }}</b> tareas
+            {% else %}
+                Sin tareas registradas
             {% endif %}
-            {% if page_obj.has_next %}
-                <a href="?page={{ page_obj.next_page_number }}{% if request.GET.q %}&q={{ request.GET.q }}{% endif %}{% if request.GET.area %}&area={{ request.GET.area }}{% endif %}{% if request.GET.estado %}&estado={{ request.GET.estado }}{% endif %}{% if request.GET.prioridad %}&prioridad={{ request.GET.prioridad }}{% endif %}{% if request.GET.prioritario %}&prioritario={{ request.GET.prioritario }}{% endif %}{% if request.GET.vencidas %}&vencidas={{ request.GET.vencidas }}{% endif %}" class="btn alt btn-sm">
-                    Siguiente <i class="fa-solid fa-arrow-right fa-fw"></i>
-                </a>
-            {% endif %}
+        </div>
+        <div class="paginacion-controles">
+            <a href="{% if page_obj.has_previous %}?page={{ page_obj.previous_page_number }}{% if querystring_sin_page %}&{{ querystring_sin_page }}{% endif %}{% else %}#{% endif %}"
+               class="paginacion-btn {% if not page_obj.has_previous %}disabled{% endif %}">
+                <i class="fa-solid fa-chevron-left fa-fw"></i> Anterior
+            </a>
+            <span style="font-weight: 700; color: #0f172a;">
+                Página {{ page_obj.number }} de {{ page_obj.paginator.num_pages }}
+            </span>
+            <a href="{% if page_obj.has_next %}?page={{ page_obj.next_page_number }}{% if querystring_sin_page %}&{{ querystring_sin_page }}{% endif %}{% else %}#{% endif %}"
+               class="paginacion-btn {% if not page_obj.has_next %}disabled{% endif %}">
+                Siguiente <i class="fa-solid fa-chevron-right fa-fw"></i>
+            </a>
         </div>
     </div>
     {% endif %}
 </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    let menuAbierto = null;
+    let btnAbierto = null;
+
+    function cerrarMenus() {
+        if (menuAbierto) menuAbierto.classList.remove('open');
+        if (btnAbierto) btnAbierto.classList.remove('active');
+        menuAbierto = null;
+        btnAbierto = null;
+    }
+
+    document.querySelectorAll('.acciones-dots-btn').forEach(function (btn) {
+        btn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            const menu = btn.nextElementSibling;
+            const yaAbierto = menu === menuAbierto;
+            cerrarMenus();
+            if (!yaAbierto && menu) {
+                const rect = btn.getBoundingClientRect();
+                menu.classList.add('open');
+                btn.classList.add('active');
+                const menuW = menu.offsetWidth || 185;
+                const menuH = menu.offsetHeight || 130;
+                const left = Math.max(8, Math.min(rect.right - menuW, window.innerWidth - menuW - 8));
+                const top = (rect.bottom + menuH + 8 > window.innerHeight)
+                    ? Math.max(8, rect.top - menuH - 4)
+                    : rect.bottom + 4;
+                menu.style.left = left + 'px';
+                menu.style.top = top + 'px';
+                menuAbierto = menu;
+                btnAbierto = btn;
+            }
+        });
+    });
+
+    document.addEventListener('click', cerrarMenus);
+    window.addEventListener('scroll', cerrarMenus, true);
+    window.addEventListener('resize', cerrarMenus);
+});
+</script>
 {% endblock %}

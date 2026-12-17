@@ -16,7 +16,7 @@ from django.urls import reverse, reverse_lazy
 from django.utils import timezone
 from django.views.generic import View, TemplateView, ListView, CreateView, UpdateView
 
-from .models import EventoAgenda, Proyecto, Tarea, Eje, Area, PerfilUsuario, Notificacion
+from .models import EventoAgenda, Proyecto, Tarea, Eje, Area, Direccion, PerfilUsuario, Notificacion
 from .forms import EventoAgendaForm
 from .utils import (
     PermisoRequeridoMixin, puede, get_rol,
@@ -35,7 +35,22 @@ class AgendaCalendarView(PermisoRequeridoMixin, TemplateView):
         user = self.request.user
         rol = get_rol(user)
         es_intendencia = (rol == PerfilUsuario.Rol.INTENDENCIA)
+        es_rol_global = rol in (
+            PerfilUsuario.Rol.DEV,
+            PerfilUsuario.Rol.ASESORIA,
+            PerfilUsuario.Rol.INTENDENCIA,
+        )
         context['es_intendencia_agenda'] = es_intendencia
+        context['es_rol_global_agenda'] = es_rol_global
+        context['ejes_filtro'] = Eje.objects.filter(activo=True).order_by('nombre')
+        context['proyectos_filtro'] = queryset_proyectos_visibles(user).order_by('nombre')
+        context['estados_evento'] = EventoAgenda.Estado.choices
+        if es_rol_global:
+            context['secretarias_filtro'] = Area.objects.filter(activo=True).order_by('nombre')
+            context['direcciones_filtro'] = Direccion.objects.filter(activo=True).select_related('area', 'padre').order_by('area__nombre', 'orden', 'nombre')
+        else:
+            context['secretarias_filtro'] = Area.objects.none()
+            context['direcciones_filtro'] = Direccion.objects.none()
         context['proximos_eventos'] = queryset_eventos_visibles(user).filter(
             fecha_fin__gte=timezone.now()
         ).order_by('fecha_inicio')[:10]
@@ -81,6 +96,14 @@ class AgendaListView(PermisoRequeridoMixin, ListView):
         sec_id = self.request.GET.get('secretaria')
         if sec_id:
             qs = qs.filter(proyecto__secretaria_responsable_id=sec_id)
+
+        dir_id = self.request.GET.get('direccion')
+        if dir_id:
+            qs = qs.filter(
+                Q(proyecto__direcciones_intervinientes__id=dir_id)
+                | Q(proyecto__tareas__direccion_id=dir_id)
+                | Q(requiere_directores__perfil__direccion_id=dir_id)
+            ).distinct()
 
         rol_part = self.request.GET.get('rol_participante')
         if rol_part == 'intendente':
@@ -207,15 +230,48 @@ class AgendaApiEventosView(PermisoRequeridoMixin, View):
         start = request.GET.get('start')
         end = request.GET.get('end')
 
+        tipo_filtro = request.GET.get('tipo', 'todos').strip()
+        if tipo_filtro not in ('todos', 'eventos', 'proyectos', 'tareas'):
+            tipo_filtro = 'todos'
+        fecha_desde = request.GET.get('fecha_desde', '').strip()
+        fecha_hasta = request.GET.get('fecha_hasta', '').strip()
+        eje_id = request.GET.get('eje', '').strip()
+        proyecto_id = request.GET.get('proyecto', '').strip()
+        secretaria_id = request.GET.get('secretaria', '').strip()
+        direccion_id = request.GET.get('direccion', '').strip()
+        estado_ev = request.GET.get('estado', '').strip()
+        q_texto = request.GET.get('q', '').strip()
+
         eventos_json = []
 
-        if incluir_planificacion:
+        if incluir_planificacion and not estado_ev and tipo_filtro in ('todos', 'proyectos'):
             # Capa 1A: Fechas programadas de proyectos (solo lectura)
             proyectos = queryset_proyectos_visibles(user).filter(fecha_programada__isnull=False).select_related('eje', 'secretaria_responsable')
+            if q_texto:
+                proyectos = proyectos.filter(Q(nombre__icontains=q_texto) | Q(descripcion__icontains=q_texto))
             if start:
                 proyectos = proyectos.filter(fecha_programada__gte=start[:10])
             if end:
                 proyectos = proyectos.filter(fecha_programada__lte=end[:10])
+            if fecha_desde:
+                proyectos = proyectos.filter(fecha_programada__gte=fecha_desde[:10])
+            if fecha_hasta:
+                proyectos = proyectos.filter(fecha_programada__lte=fecha_hasta[:10])
+            if eje_id:
+                proyectos = proyectos.filter(eje_id=eje_id)
+            if proyecto_id:
+                proyectos = proyectos.filter(pk=proyecto_id)
+            if secretaria_id:
+                proyectos = proyectos.filter(
+                    Q(secretaria_responsable_id=secretaria_id)
+                    | Q(direcciones_intervinientes__area_id=secretaria_id)
+                ).distinct()
+            if direccion_id:
+                proyectos = proyectos.filter(
+                    Q(direcciones_intervinientes__id=direccion_id)
+                    | Q(tareas__direccion_id=direccion_id)
+                    | Q(tareas__direcciones_invitadas__id=direccion_id)
+                ).distinct()
 
             for p in proyectos:
                 fecha_real = p.fecha_finalizacion_real_calculada
@@ -272,14 +328,35 @@ class AgendaApiEventosView(PermisoRequeridoMixin, View):
                         }
                     })
 
+        if incluir_planificacion and not estado_ev and tipo_filtro in ('todos', 'tareas'):
             # Capa 1B: Fechas de planificación de tareas visibles
             tareas_plan = queryset_tareas_visibles(user).filter(
                 fecha_limite__isnull=False, archivado=False
             ).exclude(estado=Tarea.ESTADO_FINALIZADA).select_related('proyecto', 'area_principal', 'direccion')
+            if q_texto:
+                tareas_plan = tareas_plan.filter(Q(titulo__icontains=q_texto) | Q(proyecto__nombre__icontains=q_texto))
             if start:
                 tareas_plan = tareas_plan.filter(fecha_limite__gte=start[:10])
             if end:
                 tareas_plan = tareas_plan.filter(fecha_limite__lte=end[:10])
+            if fecha_desde:
+                tareas_plan = tareas_plan.filter(fecha_limite__gte=fecha_desde[:10])
+            if fecha_hasta:
+                tareas_plan = tareas_plan.filter(fecha_limite__lte=fecha_hasta[:10])
+            if eje_id:
+                tareas_plan = tareas_plan.filter(proyecto__eje_id=eje_id)
+            if proyecto_id:
+                tareas_plan = tareas_plan.filter(proyecto_id=proyecto_id)
+            if secretaria_id:
+                tareas_plan = tareas_plan.filter(
+                    Q(area_principal_id=secretaria_id)
+                    | Q(areas_intervinientes__id=secretaria_id)
+                    | Q(direcciones_invitadas__area_id=secretaria_id)
+                ).distinct()
+            if direccion_id:
+                tareas_plan = tareas_plan.filter(
+                    Q(direccion_id=direccion_id) | Q(direcciones_invitadas__id=direccion_id)
+                ).distinct()
 
             for t in tareas_plan:
                 dep_txt = t.direccion.nombre if t.direccion else t.area_principal.nombre
@@ -306,48 +383,84 @@ class AgendaApiEventosView(PermisoRequeridoMixin, View):
                 })
 
         # Capa 2: Eventos de Agenda (validados por Asesoría)
-        colores_estado = {
-            EventoAgenda.Estado.PROGRAMADO: '#338c33',
-            EventoAgenda.Estado.REALIZADO: '#0284c7',
-            EventoAgenda.Estado.REPROGRAMADO: '#d97706',
-            EventoAgenda.Estado.CANCELADO: '#dc2626',
-        }
-        eventos = queryset_eventos_visibles(user).prefetch_related('requiere_secretarios', 'requiere_directores')
-        if start:
-            try:
-                dt_start = timezone.make_aware(datetime.combine(date.fromisoformat(start[:10]), time.min))
-                eventos = eventos.filter(fecha_fin__gte=dt_start)
-            except ValueError:
-                pass
-        if end:
-            try:
-                dt_end = timezone.make_aware(datetime.combine(date.fromisoformat(end[:10]), time.max))
-                eventos = eventos.filter(fecha_inicio__lte=dt_end)
-            except ValueError:
-                pass
+        if tipo_filtro in ('todos', 'eventos'):
+            colores_estado = {
+                EventoAgenda.Estado.PROGRAMADO: '#338c33',
+                EventoAgenda.Estado.REALIZADO: '#0284c7',
+                EventoAgenda.Estado.REPROGRAMADO: '#d97706',
+                EventoAgenda.Estado.CANCELADO: '#dc2626',
+            }
+            eventos = queryset_eventos_visibles(user).prefetch_related('requiere_secretarios', 'requiere_directores')
+            if start:
+                try:
+                    dt_start = timezone.make_aware(datetime.combine(date.fromisoformat(start[:10]), time.min))
+                    eventos = eventos.filter(fecha_fin__gte=dt_start)
+                except ValueError:
+                    pass
+            if end:
+                try:
+                    dt_end = timezone.make_aware(datetime.combine(date.fromisoformat(end[:10]), time.max))
+                    eventos = eventos.filter(fecha_inicio__lte=dt_end)
+                except ValueError:
+                    pass
+            if fecha_desde:
+                try:
+                    dt_fd = timezone.make_aware(datetime.combine(date.fromisoformat(fecha_desde[:10]), time.min))
+                    eventos = eventos.filter(fecha_fin__gte=dt_fd)
+                except ValueError:
+                    pass
+            if fecha_hasta:
+                try:
+                    dt_fh = timezone.make_aware(datetime.combine(date.fromisoformat(fecha_hasta[:10]), time.max))
+                    eventos = eventos.filter(fecha_inicio__lte=dt_fh)
+                except ValueError:
+                    pass
+            if eje_id:
+                eventos = eventos.filter(proyecto__eje_id=eje_id)
+            if proyecto_id:
+                eventos = eventos.filter(proyecto_id=proyecto_id)
+            if secretaria_id:
+                eventos = eventos.filter(
+                    Q(proyecto__secretaria_responsable_id=secretaria_id)
+                    | Q(proyecto__direcciones_intervinientes__area_id=secretaria_id)
+                ).distinct()
+            if direccion_id:
+                eventos = eventos.filter(
+                    Q(proyecto__direcciones_intervinientes__id=direccion_id)
+                    | Q(proyecto__tareas__direccion_id=direccion_id)
+                    | Q(requiere_directores__perfil__direccion_id=direccion_id)
+                ).distinct()
+            if estado_ev:
+                eventos = eventos.filter(estado=estado_ev)
+            if q_texto:
+                eventos = eventos.filter(
+                    Q(titulo__icontains=q_texto)
+                    | Q(proyecto__nombre__icontains=q_texto)
+                    | Q(ubicacion__icontains=q_texto)
+                )
 
-        for ev in eventos:
-            eventos_json.append({
-                'id': f'ev-{ev.pk}',
-                'title': ev.titulo,
-                'start': timezone.localtime(ev.fecha_inicio).isoformat(),
-                'end': timezone.localtime(ev.fecha_fin).isoformat(),
-                'color': colores_estado.get(ev.estado, '#338c33'),
-                'editable': False,
-                'extendedProps': {
-                    'tipo': 'evento_agenda',
-                    'evento_id': ev.pk,
-                    'proyecto_id': ev.proyecto_id,
-                    'proyecto_nombre': ev.proyecto.nombre,
-                    'proyecto_url': reverse('gestion:proyecto_detail', kwargs={'pk': ev.proyecto_id}),
-                    'edit_url': reverse('gestion:evento_update', kwargs={'pk': ev.pk}) if puede_gestionar else '',
-                    'delete_url': reverse('gestion:evento_delete', kwargs={'pk': ev.pk}) if puede_gestionar else '',
-                    'estado': ev.get_estado_display(),
-                    'ubicacion': ev.ubicacion or 'A confirmar',
-                    'descripcion': ev.descripcion or '',
-                    'participantes': ev.participantes,
-                    'editable': puede_gestionar,
-                }
-            })
+            for ev in eventos:
+                eventos_json.append({
+                    'id': f'ev-{ev.pk}',
+                    'title': ev.titulo,
+                    'start': timezone.localtime(ev.fecha_inicio).isoformat(),
+                    'end': timezone.localtime(ev.fecha_fin).isoformat(),
+                    'color': colores_estado.get(ev.estado, '#338c33'),
+                    'editable': False,
+                    'extendedProps': {
+                        'tipo': 'evento_agenda',
+                        'evento_id': ev.pk,
+                        'proyecto_id': ev.proyecto_id,
+                        'proyecto_nombre': ev.proyecto.nombre,
+                        'proyecto_url': reverse('gestion:proyecto_detail', kwargs={'pk': ev.proyecto_id}),
+                        'edit_url': reverse('gestion:evento_update', kwargs={'pk': ev.pk}) if puede_gestionar else '',
+                        'delete_url': reverse('gestion:evento_delete', kwargs={'pk': ev.pk}) if puede_gestionar else '',
+                        'estado': ev.get_estado_display(),
+                        'ubicacion': ev.ubicacion or 'A confirmar',
+                        'descripcion': ev.descripcion or '',
+                        'participantes': ev.participantes,
+                        'editable': puede_gestionar,
+                    }
+                })
 
         return JsonResponse(eventos_json, safe=False)

@@ -1379,6 +1379,7 @@ class Notificacion(models.Model):
     mensaje = models.TextField(verbose_name="Detalle")
     url_destino = models.CharField(max_length=255, blank=True, verbose_name="Enlace de destino")
     leida = models.BooleanField(default=False, verbose_name="Leída")
+    archivada = models.BooleanField(default=False, verbose_name="Archivada")
     creada_en = models.DateTimeField(auto_now_add=True, verbose_name="Fecha y hora")
 
     class Meta:

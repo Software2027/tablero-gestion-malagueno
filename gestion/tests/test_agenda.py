@@ -149,6 +149,28 @@ class AgendaModuloTestCase(TestCase):
         self.assertIn(f'Tarea: {tarea_vial.titulo}', titulos_dir)
         self.assertNotIn('Visita Obra Vial', titulos_dir)
 
+        # 4b. ASESORIA filtra API por tipo=eventos, direccion y rango de fechas
+        self.client.force_login(self.u_ase)
+        resp_solo_ev = self.client.get(reverse('gestion:agenda_api_eventos') + '?tipo=eventos')
+        titulos_solo_ev = [e['title'] for e in resp_solo_ev.json()]
+        self.assertIn('Visita Obra Vial', titulos_solo_ev)
+        self.assertNotIn(f'Proyecto: {self.proy_obras.nombre}', titulos_solo_ev)
+
+        resp_dir_ase = self.client.get(reverse('gestion:agenda_api_eventos') + f'?direccion={self.dir_vial.pk}')
+        titulos_dir_ase = [e['title'] for e in resp_dir_ase.json()]
+        self.assertIn(f'Tarea: {tarea_vial.titulo}', titulos_dir_ase)
+        self.assertNotIn(f'Proyecto: {self.proy_salud.nombre}', titulos_dir_ase)
+
+        # Filtro por estado de evento oculta capas de proyectos/tareas y filtra por estado
+        resp_est = self.client.get(reverse('gestion:agenda_api_eventos') + f'?estado={EventoAgenda.Estado.REALIZADO}')
+        self.assertEqual(len(resp_est.json()), 0)
+
+        # Filtro por palabra clave q
+        resp_q = self.client.get(reverse('gestion:agenda_api_eventos') + '?q=Pavimento')
+        titulos_q = [e['title'] for e in resp_q.json()]
+        self.assertIn(f'Proyecto: {self.proy_obras.nombre}', titulos_q)
+        self.assertNotIn(f'Proyecto: {self.proy_salud.nombre}', titulos_q)
+
         # 5. ASESORIA crea evento vía POST y genera AuditLog
         self.client.force_login(self.u_ase)
         resp_create = self.client.post(reverse('gestion:evento_create'), {

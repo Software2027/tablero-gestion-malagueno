@@ -67,7 +67,7 @@
 
         <div class="field" style="margin: 0;">
             <label>Proyecto</label>
-            <select name="proyecto" class="form-select">
+            <select name="proyecto" class="form-select select-searchable" data-search-placeholder="Buscar proyecto...">
                 <option value="">Todos</option>
                 {% for p in proyectos %}
                 <option value="{{ p.id }}" {% if filtros_activos.proyecto == p.id|stringformat:"s" %}selected{% endif %}>{{ p.nombre }}</option>

@@ -35,7 +35,27 @@ document.addEventListener('DOMContentLoaded', function () {
             week: 'Semana',
             list: 'Lista'
         },
-        events: apiUrl,
+        events: {
+            url: apiUrl,
+            extraParams: function () {
+                const params = {};
+                const campos = {
+                    tipo: 'agFiltroTipo',
+                    estado: 'agFiltroEstado',
+                    eje: 'agFiltroEje',
+                    proyecto: 'agFiltroProyecto',
+                    secretaria: 'agFiltroSecretaria',
+                    direccion: 'agFiltroDireccion',
+                    fecha_desde: 'agFiltroDesde',
+                    fecha_hasta: 'agFiltroHasta',
+                };
+                Object.keys(campos).forEach(function (key) {
+                    const el = document.getElementById(campos[key]);
+                    if (el && el.value) params[key] = el.value;
+                });
+                return params;
+            }
+        },
         eventClick: function (info) {
             info.jsEvent.preventDefault();
             const ev = info.event;
@@ -106,6 +126,121 @@ document.addEventListener('DOMContentLoaded', function () {
     });
 
     calendar.render();
+
+    // Filtros dinámicos del calendario + cascadas
+    function conectarCascada(parentId, childId, dataAttr) {
+        const parentEl = document.getElementById(parentId);
+        const childEl = document.getElementById(childId);
+        if (!parentEl || !childEl) return;
+        function filtrar() {
+            const val = parentEl.value;
+            Array.from(childEl.options).forEach(function (opt) {
+                if (!opt.value) return;
+                const optVal = opt.getAttribute(dataAttr);
+                const visible = !val || optVal === val;
+                opt.hidden = !visible;
+                if (!visible && opt.selected) childEl.value = '';
+            });
+        }
+        parentEl.addEventListener('change', filtrar);
+        filtrar();
+    }
+    conectarCascada('agFiltroSecretaria', 'agFiltroDireccion', 'data-area');
+    conectarCascada('agFiltroEje', 'agFiltroProyecto', 'data-eje');
+
+    // Select de Proyecto con buscador integrado
+    const proySelectEl = document.getElementById('agFiltroProyecto');
+    const ejeSelectEl = document.getElementById('agFiltroEje');
+    const proyTrigger = document.getElementById('agProyectoTrigger');
+    const proyDropdown = document.getElementById('agProyectoDropdown');
+    const proySearchInput = document.getElementById('agProyectoSearchInput');
+    const proySearchList = document.getElementById('agProyectoSearchList');
+    const proyWrap = document.getElementById('agProyectoSearchWrap');
+
+    function renderProyectoOpciones() {
+        if (!proySelectEl || !proySearchList) return;
+        const term = (proySearchInput ? proySearchInput.value : '').trim().toLowerCase();
+        const ejeVal = ejeSelectEl ? ejeSelectEl.value : '';
+        proySearchList.innerHTML = '';
+
+        Array.from(proySelectEl.options).forEach(function (opt) {
+            const optEje = opt.getAttribute('data-eje') || '';
+            if (opt.value && ejeVal && optEje !== ejeVal) return;
+            if (opt.value && term && !opt.textContent.toLowerCase().includes(term)) return;
+
+            const item = document.createElement('div');
+            item.className = 'select-search-item' + (opt.value === proySelectEl.value ? ' selected' : '');
+            item.textContent = opt.textContent;
+            item.addEventListener('click', function () {
+                proySelectEl.value = opt.value;
+                if (proyTrigger) proyTrigger.textContent = opt.textContent;
+                if (proyDropdown) proyDropdown.classList.remove('open');
+                renderProyectoOpciones();
+            });
+            proySearchList.appendChild(item);
+        });
+
+        const selectedOpt = proySelectEl.options[proySelectEl.selectedIndex];
+        if (proyTrigger && selectedOpt) {
+            proyTrigger.textContent = selectedOpt.textContent;
+        }
+    }
+
+    if (proyTrigger && proyDropdown) {
+        proyTrigger.addEventListener('click', function (e) {
+            e.stopPropagation();
+            const isOpen = proyDropdown.classList.toggle('open');
+            if (isOpen) {
+                renderProyectoOpciones();
+                if (proySearchInput) {
+                    proySearchInput.value = '';
+                    renderProyectoOpciones();
+                    proySearchInput.focus();
+                }
+            }
+        });
+        proyDropdown.addEventListener('click', function (e) { e.stopPropagation(); });
+        document.addEventListener('click', function (e) {
+            if (proyWrap && !proyWrap.contains(e.target)) {
+                proyDropdown.classList.remove('open');
+            }
+        });
+    }
+    if (proySearchInput) {
+        proySearchInput.addEventListener('input', renderProyectoOpciones);
+    }
+    if (ejeSelectEl) {
+        ejeSelectEl.addEventListener('change', function () {
+            if (proySelectEl) proySelectEl.value = '';
+            renderProyectoOpciones();
+        });
+    }
+    renderProyectoOpciones();
+
+    const filtroForm = document.getElementById('agendaFiltroForm');
+    if (filtroForm) {
+        filtroForm.addEventListener('submit', function (e) {
+            e.preventDefault();
+            const fDesde = document.getElementById('agFiltroDesde');
+            if (fDesde && fDesde.value) {
+                calendar.gotoDate(fDesde.value);
+            }
+            calendar.refetchEvents();
+        });
+    }
+    const btnLimpiar = document.getElementById('agFiltroLimpiar');
+    if (btnLimpiar && filtroForm) {
+        btnLimpiar.addEventListener('click', function () {
+            filtroForm.reset();
+            const secEl = document.getElementById('agFiltroSecretaria');
+            const ejeEl = document.getElementById('agFiltroEje');
+            if (secEl) secEl.dispatchEvent(new Event('change'));
+            if (ejeEl) ejeEl.dispatchEvent(new Event('change'));
+            if (proySearchInput) proySearchInput.value = '';
+            renderProyectoOpciones();
+            calendar.refetchEvents();
+        });
+    }
 
     // Pestañas del bloque lateral de Fechas de Planificación (Proyectos / Tareas)
     const tabBtns = document.querySelectorAll('.plan-tab-btn');

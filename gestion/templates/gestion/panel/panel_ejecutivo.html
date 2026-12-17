@@ -4,10 +4,99 @@
 {% block title %}Panel Ejecutivo{% endblock %}
 
 {% block content %}
+<style>
+    .panel-filter-card {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        padding: 14px 16px;
+        margin-bottom: 20px;
+    }
+    .panel-filter-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+        gap: 10px;
+        align-items: end;
+    }
+    .panel-filter-actions {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 12px;
+        padding-top: 10px;
+        border-top: 1px solid #f1f5f9;
+    }
+    .col-estado-box {
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 8px;
+        min-height: 110px;
+    }
+    .panel-vista-tabs {                                                                                                                                                                                                                                                                                                                                                                                                                           
+        display: inline-flex;
+        gap: 4px;
+        background: #f1f5f9;
+        padding: 4px;
+        border-radius: 10px;
+        margin-bottom: 16px;
+    }
+    .panel-vista-btn {
+        border: none;
+        background: transparent;
+        padding: 6px 14px;
+        border-radius: 7px;
+        font-size: 12.5px;
+        font-weight: 700;
+        color: #475569;
+        cursor: pointer;
+    }
+    .panel-vista-btn.active {
+        background: #ffffff;
+        color: #0f172a;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+    }
+    .col-estado-footer {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding-top: 8px;
+        border-top: 1px dashed rgba(15, 23, 42, 0.12);
+        font-size: 11.5px;
+    }
+    .ver-mas-link {
+        font-weight: 700;
+        text-decoration: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 3px 8px;
+        border-radius: 6px;
+        background: #ffffff;
+        border: 1px solid rgba(15, 23, 42, 0.12);
+    }
+    .ver-mas-link:hover {
+        background: #f8fafc;
+    }
+</style>
+
 <header>
     <div>
         <h2>Panel Ejecutivo de Control de Gestión</h2>
-        <p>Vista operativa de Proyectos y Tareas por estado y articulaciones compartidas</p>
+        <p>
+            {% if es_rol_global_panel %}
+                Vista ejecutiva global con filtrado transversal por Eje, Secretaría, Dirección y Fechas
+            {% elif es_publico_panel %}
+                Consulta pública de proyectos y tareas finalizados
+            {% else %}
+                Vista operativa de Proyectos y Tareas por estado y articulaciones de tu área
+            {% endif %}
+        </p>
     </div>
     <div class="actions">
         {% if puede_crear_proyecto %}
@@ -26,6 +115,122 @@
     </div>
 </header>
 
+<!-- BARRA DE FILTROS ADAPTADA AL ROL -->
+<div class="panel-filter-card">
+    <form method="get" action="{% url 'panel_ejecutivo' %}">
+        <div class="panel-filter-grid">
+            <div class="field" style="margin: 0;">
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Buscar</label>
+                <input type="text" name="q" value="{{ filtros_activos.q }}" class="form-input" placeholder="Proyecto o tarea...">
+            </div>
+
+            {% if es_rol_global_panel or es_secretaria_panel or es_publico_panel %}
+            <div class="field" style="margin: 0;">
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Eje Estratégico</label>
+                <select name="eje" id="panelFiltroEje" class="form-select">
+                    <option value="">Todos los ejes</option>
+                    {% for e in ejes_filtro %}
+                    <option value="{{ e.pk }}" {% if filtros_activos.eje == e.pk|stringformat:"s" %}selected{% endif %}>{{ e.nombre }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% endif %}
+
+            {% if not es_publico_panel %}
+            <div class="field" style="margin: 0;">
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Proyecto</label>
+                <select name="proyecto" id="panelFiltroProyecto" class="form-select select-searchable" data-search-placeholder="Buscar proyecto...">
+                    <option value="">Todos los proyectos</option>
+                    {% for p in proyectos_filtro %}
+                    <option value="{{ p.pk }}" data-eje="{{ p.eje_id }}" {% if filtros_activos.proyecto == p.pk|stringformat:"s" %}selected{% endif %}>{{ p.nombre }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% endif %}
+
+            {% if es_rol_global_panel or es_publico_panel %}
+            <div class="field" style="margin: 0;">
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Secretaría</label>
+                <select name="secretaria" id="panelFiltroSecretaria" class="form-select">
+                    <option value="">Todas las secretarías</option>
+                    {% for s in secretarias_filtro %}
+                    <option value="{{ s.pk }}" {% if filtros_activos.secretaria == s.pk|stringformat:"s" %}selected{% endif %}>{{ s.nombre }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% endif %}
+
+            {% if es_rol_global_panel or es_secretaria_panel or es_direccion_panel %}
+            {% if direcciones_filtro %}
+            <div class="field" style="margin: 0;">
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Dirección / Subdirección</label>
+                <select name="direccion" id="panelFiltroDireccion" class="form-select">
+                    <option value="">Todas las dependencias</option>
+                    {% for d in direcciones_filtro %}
+                    <option value="{{ d.pk }}" data-area="{{ d.area_id }}" {% if filtros_activos.direccion == d.pk|stringformat:"s" %}selected{% endif %}>
+                        {% if d.padre_id %}↳ {% endif %}{{ d.nombre }}{% if es_rol_global_panel %} ({{ d.area.codigo }}){% endif %}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% endif %}
+            {% endif %}
+
+            {% if es_secretaria_panel or es_direccion_panel or es_subdireccion_panel %}
+            <div class="field" style="margin: 0;">
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Alcance</label>
+                <select name="alcance" class="form-select">
+                    <option value="todas" {% if filtros_activos.alcance == 'todas' or not filtros_activos.alcance %}selected{% endif %}>Todo mi ámbito</option>
+                    <option value="propias" {% if filtros_activos.alcance == 'propias' %}selected{% endif %}>Solo Mi Bandeja / Propios</option>
+                    {% if mostrar_supervision_panel %}
+                    <option value="supervision" {% if filtros_activos.alcance == 'supervision' %}selected{% endif %}>En Supervisión</option>
+                    {% endif %}
+                    <option value="compartidas" {% if filtros_activos.alcance == 'compartidas' %}selected{% endif %}>Compartidas / Colaborativas</option>
+                </select>
+            </div>
+            {% endif %}
+
+            <div class="field" style="margin: 0;">
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Fecha desde</label>
+                <input type="date" name="fecha_desde" value="{{ filtros_activos.fecha_desde }}" class="form-input">
+            </div>
+
+            <div class="field" style="margin: 0;">
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Fecha hasta</label>
+                <input type="date" name="fecha_hasta" value="{{ filtros_activos.fecha_hasta }}" class="form-input">
+            </div>
+        </div>
+
+        <div class="panel-filter-actions">
+            <div style="display: flex; gap: 14px; flex-wrap: wrap; align-items: center; font-size: 12.5px;">
+                {% if es_rol_global_panel %}
+                <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 600; color: #334155;">
+                    <input type="checkbox" name="prioritario" value="1" {% if filtros_activos.prioritario == '1' %}checked{% endif %}>
+                    <i class="fa-solid fa-star" style="color: #eab308;"></i> Solo Prioritarios
+                </label>
+                {% endif %}
+                {% if not es_publico_panel %}
+                <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 600; color: #334155;">
+                    <input type="checkbox" name="vencidas" value="1" {% if filtros_activos.vencidas == '1' %}checked{% endif %}>
+                    <i class="fa-solid fa-triangle-exclamation" style="color: #dc2626;"></i> Solo Vencidas
+                </label>
+                {% endif %}
+            </div>
+
+            <div style="display: flex; gap: 8px;">
+                {% if hay_filtros_activos %}
+                <a href="{% url 'panel_ejecutivo' %}" class="btn alt" style="font-size: 12px; padding: 6px 12px;">
+                    <i class="fa-solid fa-rotate-left fa-fw"></i> Limpiar
+                </a>
+                {% endif %}
+                <button type="submit" class="btn btn-primary" style="font-size: 12px; padding: 6px 14px;">
+                    <i class="fa-solid fa-filter fa-fw"></i> Aplicar filtros
+                </button>
+            </div>
+        </div>
+    </form>
+</div>
+
 <!-- RESUMEN RÁPIDO POR COLORES -->
 <div class="cards" style="margin-bottom: 22px;">
     <div class="card card-blue">
@@ -34,7 +239,7 @@
         <small class="muted">Agrupados por estado operativo</small>
     </div>
     <div class="card card-green">
-        <span class="card-label"><i class="fa-solid fa-list-check fa-fw"></i> Tareas Activas</span>
+        <span class="card-label"><i class="fa-solid fa-list-check fa-fw"></i> Tareas Filtradas</span>
         <strong class="card-value">{{ kpis.total }}</strong>
         <small class="muted">{{ kpis.en_ejecucion }} en ejecución · {{ kpis.finalizadas }} finalizadas</small>
     </div>
@@ -45,130 +250,202 @@
     </div>
     <div class="card card-purple">
         <span class="card-label"><i class="fa-solid fa-handshake fa-fw"></i> Compartidos</span>
-        <strong class="card-value" style="color: #0d9488;">{{ proyectos_compartidos|length }} / {{ tareas_compartidas|length }}</strong>
+        <strong class="card-value" style="color: #0d9488;">{{ proyectos_compartidos_count }} / {{ tareas_compartidas_count }}</strong>
         <small class="muted">Proyectos / Tareas colaborativas</small>
     </div>
 </div>
 
+<!-- SELECTOR RÁPIDO DE VISTA -->
+<div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 4px;">
+    <div class="panel-vista-tabs" id="panelVistaToggle">
+        <button type="button" class="panel-vista-btn active" data-vista="todo">Ver Todo</button>
+        <button type="button" class="panel-vista-btn" data-vista="proyectos">Solo Proyectos</button>
+        <button type="button" class="panel-vista-btn" data-vista="tareas">Solo Tareas</button>
+    </div>
+</div>
+
+<!-- ATENCIÓN INMEDIATA (PARA INTENDENCIA Y ASESORÍA TÉCNICA) -->
+{% if es_validador_panel %}
+{% if proyectos_por_validar or tareas_por_validar or tareas_vencidas_recientes %}
+<div class="panel" style="margin-bottom: 22px; border-left: 4px solid #7c3aed; background: #faf5ff;">
+    <h3 style="margin-bottom: 12px; color: #5b21b6;">
+        <span><i class="fa-solid fa-bell fa-fw"></i> Atención Inmediata (Validaciones y Vencimientos)</span>
+    </h3>
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px;">
+        {% for p in proyectos_por_validar %}
+        <a href="{% url 'gestion:proyecto_detail' p.pk %}" style="text-decoration: none; background: #fff; border: 1px solid #ddd6fe; border-radius: 8px; padding: 9px 12px; display: block;">
+            <div style="font-size: 11px; font-weight: 800; color: #7c3aed; text-transform: uppercase;">Proyecto para validar</div>
+            <div style="font-size: 13px; font-weight: 700; color: #0f172a; margin-top: 2px;">{{ p.nombre }}</div>
+            <div class="muted" style="font-size: 11px;">{{ p.secretaria_responsable.codigo }} · {{ p.avance_ponderado }}%</div>
+        </a>
+        {% endfor %}
+        {% for t in tareas_por_validar %}
+        <a href="{% url 'tarea_seguimiento' t.pk %}" style="text-decoration: none; background: #fff; border: 1px solid #ddd6fe; border-radius: 8px; padding: 9px 12px; display: block;">
+            <div style="font-size: 11px; font-weight: 800; color: #7c3aed; text-transform: uppercase;">Tarea para validar</div>
+            <div style="font-size: 13px; font-weight: 700; color: #0f172a; margin-top: 2px;">{{ t.titulo }}</div>
+            <div class="muted" style="font-size: 11px;">{{ t.area_principal.codigo }} · {{ t.porcentaje_general }}%</div>
+        </a>
+        {% endfor %}
+        {% for tv in tareas_vencidas_recientes %}
+        <a href="{% url 'tarea_seguimiento' tv.pk %}" style="text-decoration: none; background: #fff; border: 1px solid #fecaca; border-radius: 8px; padding: 9px 12px; display: block;">
+            <div style="font-size: 11px; font-weight: 800; color: #dc2626; text-transform: uppercase;">Tarea vencida</div>
+            <div style="font-size: 13px; font-weight: 700; color: #0f172a; margin-top: 2px;">{{ tv.titulo }}</div>
+            <div class="muted" style="font-size: 11px;">Venció: {{ tv.fecha_limite|date:"d/m/Y" }} · {{ tv.area_principal.codigo }}</div>
+        </a>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+{% endif %}
+
 <!-- PROYECTOS POR ESTADO -->
-<div class="panel" style="margin-bottom: 22px;">
+<div class="panel" id="panelBloqueProyectos" style="margin-bottom: 22px;">
     <h3 style="margin-bottom: 14px;">
-        <span><i class="fa-solid fa-diagram-project fa-fw" style="color: var(--color-primary);"></i> Proyectos por Estado</span>
-        <a href="{% url 'gestion:proyecto_list' %}" class="btn alt" style="font-size: 12px; padding: 5px 12px;">Ver todos</a>
+        <span><i class="fa-solid fa-diagram-project fa-fw" style="color: var(--color-primary);"></i> Proyectos por Estado <small class="muted" style="font-weight: 500;">(máx. {{ limite_columna }} por columna)</small></span>
+        <a href="{% url 'gestion:proyecto_list' %}" class="btn alt" style="font-size: 12px; padding: 5px 12px;">Ver listado completo</a>
     </h3>
     <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px;">
         {% for grupo in proyectos_por_estado %}
-        <div style="border: 1px solid #e2e8f0; border-top: 4px solid {{ grupo.color_hex }}; background: {{ grupo.color_bg }}; border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px;">
-            <div style="display: flex; justify-content: space-between; align-items: center;">
-                <strong style="font-size: 13px; color: {{ grupo.color_hex }};">
-                    <i class="fa-solid {{ grupo.icono }} fa-fw"></i> {{ grupo.nombre }}
-                </strong>
-                <span style="background: {{ grupo.color_hex }}; color: #fff; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px;">
-                    {{ grupo.total }}
-                </span>
+        <div class="col-estado-box" style="border-top: 4px solid {{ grupo.color_hex }}; background: {{ grupo.color_bg }};">
+            <div>
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                    <strong style="font-size: 13px; color: {{ grupo.color_hex }};">
+                        <i class="fa-solid {{ grupo.icono }} fa-fw"></i> {{ grupo.nombre }}
+                    </strong>
+                    <span style="background: {{ grupo.color_hex }}; color: #fff; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px;">
+                        {{ grupo.total }}
+                    </span>
+                </div>
+                <div style="display: flex; flex-direction: column; gap: 8px;">
+                    {% for p in grupo.items %}
+                    <a href="{% url 'gestion:proyecto_detail' p.pk %}" style="text-decoration: none; background: #ffffff; border: 1px solid #e2e8f0; border-left: 3px solid {{ grupo.color_hex }}; border-radius: 8px; padding: 8px 10px; display: block;">
+                        <div style="font-size: 12.5px; font-weight: 700; color: #102b4f;">
+                            {% if p.es_prioritario_intendencia %}<i class="fa-solid fa-star" style="color: #eab308;"></i> {% endif %}{{ p.nombre }}
+                        </div>
+                        <div class="muted" style="font-size: 11px; margin-top: 3px; display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;">
+                            <span>{{ p.secretaria_responsable.codigo }} · {{ p.avance_ponderado }}%</span>
+                            {% if p.pk in proyectos_compartidos_ids %}
+                            <span style="background: #ccfbf1; color: #0f766e; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 4px;">
+                                {% if es_secretaria_panel and sec_usuario_id and p.secretaria_responsable_id != sec_usuario_id %}Supervisión{% else %}Compartido{% endif %}
+                            </span>
+                            {% endif %}
+                        </div>
+                    </a>
+                    {% empty %}
+                    <div class="muted" style="font-size: 12px; font-style: italic;">Sin proyectos</div>
+                    {% endfor %}
+                </div>
             </div>
-            <div style="display: flex; flex-direction: column; gap: 8px;">
-                {% for p in grupo.items %}
-                <a href="{% url 'gestion:proyecto_detail' p.pk %}" style="text-decoration: none; background: #ffffff; border: 1px solid #e2e8f0; border-left: 3px solid {{ grupo.color_hex }}; border-radius: 8px; padding: 8px 10px; display: block;">
-                    <div style="font-size: 12.5px; font-weight: 700; color: #102b4f;">
-                        {% if p.es_prioritario_intendencia %}<i class="fa-solid fa-star" style="color: #eab308;"></i> {% endif %}{{ p.nombre }}
-                    </div>
-                    <div class="muted" style="font-size: 11px; margin-top: 2px;">
-                        {{ p.secretaria_responsable.codigo }} · {{ p.avance_ponderado }}%
-                    </div>
+
+            {% if grupo.hay_mas %}
+            <div class="col-estado-footer">
+                <span class="muted">Mostrando {{ limite_columna }} de {{ grupo.total }}</span>
+                <a href="{{ grupo.url_ver_todos }}" class="ver-mas-link" style="color: {{ grupo.color_hex }};">
+                    Ver los {{ grupo.total }} <i class="fa-solid fa-arrow-right fa-fw"></i>
                 </a>
-                {% empty %}
-                <div class="muted" style="font-size: 12px; font-style: italic;">Sin proyectos</div>
-                {% endfor %}
             </div>
+            {% endif %}
         </div>
         {% endfor %}
     </div>
 </div>
 
 <!-- TAREAS POR ESTADO -->
-<div class="panel" style="margin-bottom: 22px;">
+<div class="panel" id="panelBloqueTareas" style="margin-bottom: 22px;">
     <h3 style="margin-bottom: 14px;">
-        <span><i class="fa-solid fa-list-check fa-fw" style="color: var(--blue);"></i> Tareas por Estado</span>
-        <a href="{% url 'tareas_lista' %}" class="btn alt" style="font-size: 12px; padding: 5px 12px;">Ver todas</a>
+        <span><i class="fa-solid fa-list-check fa-fw" style="color: var(--blue);"></i> Tareas por Estado <small class="muted" style="font-weight: 500;">(máx. {{ limite_columna }} por columna)</small></span>
+        <a href="{% url 'tareas_lista' %}" class="btn alt" style="font-size: 12px; padding: 5px 12px;">Ver listado completo</a>
     </h3>
     <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px;">
         {% for grupo in tareas_por_estado %}
-        <div style="border: 1px solid #e2e8f0; border-top: 4px solid {{ grupo.color_hex }}; background: {{ grupo.color_bg }}; border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px;">
-            <div style="display: flex; justify-content: space-between; align-items: center;">
-                <strong style="font-size: 13px; color: {{ grupo.color_hex }};">
-                    <i class="fa-solid {{ grupo.icono }} fa-fw"></i> {{ grupo.nombre }}
-                </strong>
-                <span style="background: {{ grupo.color_hex }}; color: #fff; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px;">
-                    {{ grupo.total }}
-                </span>
+        <div class="col-estado-box" style="border-top: 4px solid {{ grupo.color_hex }}; background: {{ grupo.color_bg }};">
+            <div>
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                    <strong style="font-size: 13px; color: {{ grupo.color_hex }};">
+                        <i class="fa-solid {{ grupo.icono }} fa-fw"></i> {{ grupo.nombre }}
+                    </strong>
+                    <span style="background: {{ grupo.color_hex }}; color: #fff; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px;">
+                        {{ grupo.total }}
+                    </span>
+                </div>
+                <div style="display: flex; flex-direction: column; gap: 8px;">
+                    {% for t in grupo.items %}
+                    <a href="{% url 'tarea_seguimiento' t.pk %}" style="text-decoration: none; background: #ffffff; border: 1px solid #e2e8f0; border-left: 3px solid {{ grupo.color_hex }}; border-radius: 8px; padding: 8px 10px; display: block;">
+                        <div style="font-size: 12.5px; font-weight: 700; color: #102b4f;">
+                            {% if t.esta_vencida %}<i class="fa-solid fa-triangle-exclamation" style="color: #dc2626;" title="Vencida"></i> {% endif %}{{ t.titulo }}
+                        </div>
+                        <div class="muted" style="font-size: 11px; margin-top: 3px; display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;">
+                            <span>{{ t.area_principal.codigo }}{% if t.direccion %} · {{ t.direccion.nombre|truncatechars:22 }}{% endif %} · {{ t.porcentaje_general }}%</span>
+                            {% if t.es_otra %}
+                            <span style="background: #e0f2fe; color: #0369a1; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 4px;">Colaborativa</span>
+                            {% endif %}
+                        </div>
+                        {% if t.proyecto %}
+                        <div class="muted" style="font-size: 10.5px; margin-top: 2px; color: #64748b;">
+                            <i class="fa-solid fa-diagram-project fa-fw"></i> {{ t.proyecto.nombre|truncatechars:32 }}
+                        </div>
+                        {% endif %}
+                    </a>
+                    {% empty %}
+                    <div class="muted" style="font-size: 12px; font-style: italic;">Sin tareas</div>
+                    {% endfor %}
+                </div>
             </div>
-            <div style="display: flex; flex-direction: column; gap: 8px;">
-                {% for t in grupo.items %}
-                <a href="{% url 'tarea_seguimiento' t.pk %}" style="text-decoration: none; background: #ffffff; border: 1px solid #e2e8f0; border-left: 3px solid {{ grupo.color_hex }}; border-radius: 8px; padding: 8px 10px; display: block;">
-                    <div style="font-size: 12.5px; font-weight: 700; color: #102b4f;">
-                        {% if t.esta_vencida %}<i class="fa-solid fa-triangle-exclamation" style="color: #dc2626;" title="Vencida"></i> {% endif %}{{ t.titulo }}
-                    </div>
-                    <div class="muted" style="font-size: 11px; margin-top: 2px;">
-                        {{ t.area_principal.codigo }}{% if t.direccion %} · {{ t.direccion.nombre|truncatechars:24 }}{% endif %} · {{ t.porcentaje_general }}%
-                    </div>
+
+            {% if grupo.hay_mas %}
+            <div class="col-estado-footer">
+                <span class="muted">Mostrando {{ limite_columna }} de {{ grupo.total }}</span>
+                <a href="{{ grupo.url_ver_todos }}" class="ver-mas-link" style="color: {{ grupo.color_hex }};">
+                    Ver las {{ grupo.total }} <i class="fa-solid fa-arrow-right fa-fw"></i>
                 </a>
-                {% empty %}
-                <div class="muted" style="font-size: 12px; font-style: italic;">Sin tareas</div>
-                {% endfor %}
             </div>
+            {% endif %}
         </div>
         {% endfor %}
     </div>
 </div>
 
-<!-- PROYECTOS Y TAREAS COMPARTIDOS / COLABORATIVOS -->
-<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 20px;">
-    <div class="panel" style="border-top: 4px solid #0d9488;">
-        <h3 style="margin-bottom: 12px;">
-            <span><i class="fa-solid fa-people-group fa-fw" style="color: #0d9488;"></i> Proyectos Compartidos y en Supervisión</span>
-        </h3>
-        <div style="display: flex; flex-direction: column; gap: 10px;">
-            {% for p in proyectos_compartidos %}
-            <a href="{% url 'gestion:proyecto_detail' p.pk %}" style="text-decoration: none; border: 1px solid #ccfbf1; background: #f0fdfa; border-left: 4px solid #0d9488; border-radius: 10px; padding: 10px 12px; display: block;">
-                <div style="display: flex; justify-content: space-between; gap: 8px; align-items: center;">
-                    <b style="font-size: 13px; color: #134e4a;">
-                        {% if es_secretaria and sec_usuario_id and p.secretaria_responsable_id != sec_usuario_id %}
-                        <span class="badge" style="background: #0284c7; color: #fff; font-size: 10px; padding: 2px 6px; border-radius: 4px; margin-right: 4px;">SUPERVISIÓN</span>
-                        {% endif %}
-                        {{ p.nombre }}
-                    </b>
-                    <span class="badge" style="background: #0d9488; color: #fff; font-size: 10px; padding: 2px 7px; border-radius: 999px;">{{ p.get_estado_display }}</span>
-                </div>
-                <div class="muted" style="font-size: 11.5px; margin-top: 4px;">
-                    Resp.: {{ p.secretaria_responsable.codigo }} · Intervienen {{ p.direcciones_intervinientes.count }} dep.
-                </div>
-            </a>
-            {% empty %}
-            <p class="muted">No hay proyectos compartidos visibles en este momento.</p>
-            {% endfor %}
-        </div>
-    </div>
+{% endblock %}
 
-    <div class="panel" style="border-top: 4px solid #0284c7;">
-        <h3 style="margin-bottom: 12px;">
-            <span><i class="fa-solid fa-handshake fa-fw" style="color: #0284c7;"></i> Tareas Colaborativas (es_otra / Interáreas)</span>
-        </h3>
-        <div style="display: flex; flex-direction: column; gap: 10px;">
-            {% for t in tareas_compartidas %}
-            <a href="{% url 'tarea_seguimiento' t.pk %}" style="text-decoration: none; border: 1px solid #bae6fd; background: #f0f9ff; border-left: 4px solid #0284c7; border-radius: 10px; padding: 10px 12px; display: block;">
-                <div style="display: flex; justify-content: space-between; gap: 8px;">
-                    <b style="font-size: 13px; color: #0c4a6e;">{{ t.titulo }}</b>
-                    <span class="badge" style="background: #0284c7; color: #fff; font-size: 10px; padding: 2px 7px; border-radius: 999px;">{{ t.get_estado_display }}</span>
-                </div>
-                <div class="muted" style="font-size: 11.5px; margin-top: 4px;">
-                    Titular: {{ t.area_principal.codigo }} · Colaboradores: {{ t.direcciones_invitadas.count }} dep.
-                </div>
-            </a>
-            {% empty %}
-            <p class="muted">No hay tareas compartidas visibles en este momento.</p>
-            {% endfor %}
-        </div>
-    </div>
-</div>
+{% block extra_js %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const vistaBtns = document.querySelectorAll('#panelVistaToggle .panel-vista-btn');
+    const bloqueProy = document.getElementById('panelBloqueProyectos');
+    const bloqueTar = document.getElementById('panelBloqueTareas');
+    vistaBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            vistaBtns.forEach(function (b) { b.classList.remove('active'); });
+            btn.classList.add('active');
+            const v = btn.getAttribute('data-vista');
+            if (bloqueProy) bloqueProy.style.display = (v === 'todo' || v === 'proyectos') ? 'block' : 'none';
+            if (bloqueTar) bloqueTar.style.display = (v === 'todo' || v === 'tareas') ? 'block' : 'none';
+        });
+    });
+    function conectarCascada(parentId, childId, dataAttr) {
+        const parentEl = document.getElementById(parentId);
+        const childEl = document.getElementById(childId);
+        if (!parentEl || !childEl) return;
+
+        function filtrar() {
+            const val = parentEl.value;
+            Array.from(childEl.options).forEach(function (opt) {
+                if (!opt.value) return;
+                const optVal = opt.getAttribute(dataAttr);
+                const visible = !val || optVal === val;
+                opt.hidden = !visible;
+                if (!visible && opt.selected) {
+                    childEl.value = '';
+                    childEl.dispatchEvent(new Event('change'));
+                }
+            });
+        }
+        parentEl.addEventListener('change', filtrar);
+        filtrar();
+    }
+
+    conectarCascada('panelFiltroSecretaria', 'panelFiltroDireccion', 'data-area');
+    conectarCascada('panelFiltroEje', 'panelFiltroProyecto', 'data-eje');
+});
+</script>
 {% endblock %}
