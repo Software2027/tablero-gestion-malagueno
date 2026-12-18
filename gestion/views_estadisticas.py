@@ -47,7 +47,37 @@ def _aplicar_filtros_estadisticas(request):
         proyectos_qs = proyectos_qs.filter(pk=proyecto_id)
 
     sec_id = request.GET.get('secretaria')
-    if sec_id:
+    alcance = request.GET.get('alcance', '')
+
+    ref_sec_id = sec_id
+    if not ref_sec_id:
+        perfil = getattr(user, 'perfil', None)
+        if perfil and perfil.rol in (
+            PerfilUsuario.Rol.SECRETARIA,
+            PerfilUsuario.Rol.DIRECCION,
+            PerfilUsuario.Rol.SUBDIRECCION,
+        ):
+            ref_sec_id = perfil.secretaria_id or perfil.area_id
+
+    if alcance == 'propias':
+        if ref_sec_id:
+            tareas_qs = tareas_qs.filter(area_principal_id=ref_sec_id)
+            proyectos_qs = proyectos_qs.filter(secretaria_responsable_id=ref_sec_id)
+        else:
+            tareas_qs = tareas_qs.filter(es_otra=False, direcciones_invitadas__isnull=True)
+            proyectos_qs = proyectos_qs.filter(direcciones_intervinientes__isnull=True)
+    elif alcance == 'compartidas':
+        if ref_sec_id:
+            tareas_qs = tareas_qs.filter(
+                Q(direcciones_invitadas__area_id=ref_sec_id) | Q(area_principal_id=ref_sec_id, es_otra=True)
+            ).distinct()
+            proyectos_qs = proyectos_qs.filter(
+                direcciones_intervinientes__area_id=ref_sec_id
+            ).exclude(secretaria_responsable_id=ref_sec_id).distinct()
+        else:
+            tareas_qs = tareas_qs.filter(Q(es_otra=True) | Q(direcciones_invitadas__isnull=False)).distinct()
+            proyectos_qs = proyectos_qs.filter(direcciones_intervinientes__isnull=False).distinct()
+    elif sec_id:
         tareas_qs = tareas_qs.filter(area_principal_id=sec_id)
         proyectos_qs = proyectos_qs.filter(secretaria_responsable_id=sec_id)
 
@@ -280,10 +310,22 @@ class EstadisticasDashboardView(PermisoRequeridoMixin, TemplateView):
         matriz_areas = []
         for a in areas:
             tareas_area = tareas_qs.filter(area_principal=a)
+            propias_proy = proyectos_qs.filter(secretaria_responsable=a).count()
+            comp_proy = proyectos_qs.filter(
+                direcciones_intervinientes__area=a
+            ).exclude(secretaria_responsable=a).distinct().count()
+            propias_tar = tareas_area.count()
+            comp_tar = tareas_qs.filter(
+                Q(direcciones_invitadas__area=a) | Q(area_principal=a, es_otra=True)
+            ).distinct().count()
             matriz_areas.append({
                 'area': a,
                 'semaforo': calcular_semaforo_area(a),
                 'finanzas': consolidar_metricas_financieras(tareas_area),
+                'propias_proyectos': propias_proy,
+                'compartidos_proyectos': comp_proy,
+                'propias_tareas': propias_tar,
+                'compartidas_tareas': comp_tar,
             })
         context['matriz_areas'] = matriz_areas
 

@@ -21,6 +21,15 @@ from .views_estadisticas import (
     EstadisticasDashboardView, EstadisticasApiView,
     EstadisticasExportCSVView, EstadisticasExportPDFView
 )
+from .views_admin import (
+    AdminTecnicoHomeView,
+    AdminUsuariosListView, AdminUsuarioCreateView, AdminUsuarioUpdateView,
+    AdminUsuarioPasswordView, AdminUsuarioToggleActivoView,
+    AdminOrganigramaListView, AdminAreaCreateView, AdminAreaUpdateView, AdminAreaToggleActivoView,
+    AdminDireccionCreateView, AdminDireccionUpdateView, AdminDireccionToggleActivoView,
+    AdminBarriosListView, AdminBarrioCreateView, AdminBarrioUpdateView,
+    AdminAuditoriaListView,
+)
 
 urlpatterns = [
     # Autenticación
@@ -88,4 +97,26 @@ urlpatterns = [
 
     # Bandeja de Notificaciones
     path('notificaciones/', NotificacionesListView.as_view(), name='notificaciones_lista'),
+
+    # Módulo de Administración Técnica (Exclusivo DEV)
+    path('admin-tecnico/', AdminTecnicoHomeView.as_view(), name='admin_tecnico_home'),
+    path('admin-tecnico/usuarios/', AdminUsuariosListView.as_view(), name='admin_tecnico_usuarios'),
+    path('admin-tecnico/usuarios/nuevo/', AdminUsuarioCreateView.as_view(), name='admin_tecnico_usuario_create'),
+    path('admin-tecnico/usuarios/<int:pk>/editar/', AdminUsuarioUpdateView.as_view(), name='admin_tecnico_usuario_update'),
+    path('admin-tecnico/usuarios/<int:pk>/password/', AdminUsuarioPasswordView.as_view(), name='admin_tecnico_usuario_password'),
+    path('admin-tecnico/usuarios/<int:pk>/toggle/', AdminUsuarioToggleActivoView.as_view(), name='admin_tecnico_usuario_toggle'),
+
+    path('admin-tecnico/organigrama/', AdminOrganigramaListView.as_view(), name='admin_tecnico_organigrama'),
+    path('admin-tecnico/organigrama/secretaria/nueva/', AdminAreaCreateView.as_view(), name='admin_tecnico_area_create'),
+    path('admin-tecnico/organigrama/secretaria/<int:pk>/editar/', AdminAreaUpdateView.as_view(), name='admin_tecnico_area_update'),
+    path('admin-tecnico/organigrama/secretaria/<int:pk>/toggle/', AdminAreaToggleActivoView.as_view(), name='admin_tecnico_area_toggle'),
+    path('admin-tecnico/organigrama/dependencia/nueva/', AdminDireccionCreateView.as_view(), name='admin_tecnico_dir_create'),
+    path('admin-tecnico/organigrama/dependencia/<int:pk>/editar/', AdminDireccionUpdateView.as_view(), name='admin_tecnico_dir_update'),
+    path('admin-tecnico/organigrama/dependencia/<int:pk>/toggle/', AdminDireccionToggleActivoView.as_view(), name='admin_tecnico_dir_toggle'),
+
+    path('admin-tecnico/barrios/', AdminBarriosListView.as_view(), name='admin_tecnico_barrios'),
+    path('admin-tecnico/barrios/nuevo/', AdminBarrioCreateView.as_view(), name='admin_tecnico_barrio_create'),
+    path('admin-tecnico/barrios/<int:pk>/editar/', AdminBarrioUpdateView.as_view(), name='admin_tecnico_barrio_update'),
+
+    path('admin-tecnico/auditoria/', AdminAuditoriaListView.as_view(), name='admin_tecnico_auditoria'),
 ]

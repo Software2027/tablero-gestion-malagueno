@@ -86,6 +86,15 @@
         </div>
 
         <div class="field" style="margin: 0;">
+            <label>Alcance</label>
+            <select name="alcance" class="form-select">
+                <option value="" {% if not filtros_activos.alcance %}selected{% endif %}>Todas (Propias + Compartidas)</option>
+                <option value="propias" {% if filtros_activos.alcance == 'propias' %}selected{% endif %}>Solo Propias (Titular)</option>
+                <option value="compartidas" {% if filtros_activos.alcance == 'compartidas' %}selected{% endif %}>Solo Compartidas / Colaborativas</option>
+            </select>
+        </div>
+
+        <div class="field" style="margin: 0;">
             <label>Dirección</label>
             <select name="direccion" class="form-select">
                 <option value="">Todas</option>
@@ -256,6 +265,7 @@
                 <thead>
                     <tr>
                         <th>Secretaría / Área</th>
+                        <th>Propias / Compartidas</th>
                         <th>Semáforo</th>
                         <th>Tareas totales</th>
                         <th>Cumplimiento</th>
@@ -269,8 +279,15 @@
                     {% for item in matriz_areas %}
                     <tr>
                         <td>
-                            <a href="{% url 'area_detalle' item.area.pk %}" class="task-name-link">{{ item.area.nombre }}</a>
-                            <div class="muted">{{ item.area.responsable_nombre }}</div>
+                            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                <span style="width:10px; height:10px; border-radius:50%; background:{{ item.area.color_identificador|default:'#338c33' }}; display:inline-block; flex-shrink:0;"></span>
+                                <a href="{% url 'area_detalle' item.area.pk %}" class="task-name-link">{{ item.area.nombre }}</a>
+                            </div>
+                            <div class="muted">{{ item.area.responsable_nombre }} · <span style="color:{{ item.area.color_identificador|default:'#338c33' }}; font-weight:700;">{{ item.area.codigo }}</span></div>
+                        </td>
+                        <td style="font-size: 12px; white-space: nowrap;">
+                            <div><b>Propias:</b> {{ item.propias_proyectos }} proy. · {{ item.propias_tareas }} tar.</div>
+                            <div class="muted"><b>Compartidas:</b> {{ item.compartidos_proyectos }} proy. · {{ item.compartidas_tareas }} tar.</div>
                         </td>
                         <td>
                             {% if item.semaforo.estado == 'VERDE' %}<span class="traffic green"><i></i> Al día</span>
@@ -296,7 +313,7 @@
                         <td><b style="color: var(--color-primary);">${{ item.finanzas.monto_pagado|floatformat:2 }}</b></td>
                     </tr>
                     {% empty %}
-                    <tr><td colspan="8" class="muted">No hay secretarías para mostrar.</td></tr>
+                    <tr><td colspan="9" class="muted">No hay secretarías para mostrar.</td></tr>
                     {% endfor %}
                 </tbody>
             </table>
@@ -382,7 +399,10 @@
         <div class="semaforo-grid">
             {% for s in semaforos %}
             <a href="{% url 'area_detalle' s.area.pk %}" class="semaforo-item" style="border-left: 4px solid {{ s.info.color_hex }}; background: {{ s.info.color_bg }};">
-                <b style="font-size: 13px; color: #102b4f;">{{ s.area.nombre }}</b>
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
+                    <b style="font-size: 13px; color: #102b4f;">{{ s.area.nombre }}</b>
+                    <span style="font-size: 10.5px; font-weight: 800; color: {{ s.area.color_identificador|default:'#338c33' }}; background:#fff; padding:1px 7px; border-radius:999px; border:1px solid {{ s.area.color_identificador|default:'#338c33' }};">{{ s.area.codigo }}</span>
+                </div>
                 <span style="font-size: 12px; font-weight: 800; color: {{ s.info.color_hex }};">
                     {{ s.info.estado }} · {{ s.info.porcentaje_cumplimiento }}% ({{ s.info.total_tareas }} tareas)
                 </span>

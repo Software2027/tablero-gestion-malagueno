@@ -1,0 +1,163 @@
+{% extends 'base/base_panel.html' %}
+
+{% block title %}Usuarios Operativos — Administración Técnica{% endblock %}
+
+{% block content %}
+<div class="panel" style="margin-bottom:16px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+        <div>
+            <a href="{% url 'admin_tecnico_home' %}" style="font-size:0.84rem; color:#2563eb; text-decoration:none;">
+                <i class="fa-solid fa-arrow-left"></i> Volver a Administración Técnica
+            </a>
+            <h1 style="margin:4px 0 0; font-size:1.3rem; color:#0f172a;">
+                <i class="fa-solid fa-users-gear" style="color:#2563eb; margin-right:6px;"></i>
+                Usuarios Operativos
+            </h1>
+            <p style="margin:2px 0 0; color:#64748b; font-size:0.86rem;">
+                Alta, edición, restablecimiento de contraseña y desactivación lógica de usuarios operativos (sin acceso de superusuario).
+            </p>
+        </div>
+        <a href="{% url 'admin_tecnico_usuario_create' %}" class="btn btn-primary">
+            <i class="fa-solid fa-user-plus"></i> Nuevo Usuario Operativo
+        </a>
+    </div>
+</div>
+
+<!-- Filtros -->
+<div class="panel" style="margin-bottom:16px;">
+    <form method="get" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px; align-items:end;">
+        <div>
+            <label style="display:block; font-size:0.78rem; font-weight:600; color:#475569; margin-bottom:4px;">Buscar</label>
+            <input type="text" name="q" value="{{ filtros.q }}" class="form-input" placeholder="Usuario, nombre, email...">
+        </div>
+        <div>
+            <label style="display:block; font-size:0.78rem; font-weight:600; color:#475569; margin-bottom:4px;">Rol</label>
+            <select name="rol" class="form-select">
+                <option value="">Todos los roles</option>
+                {% for val, lbl in roles_choices %}
+                <option value="{{ val }}" {% if filtros.rol == val %}selected{% endif %}>{{ lbl }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div>
+            <label style="display:block; font-size:0.78rem; font-weight:600; color:#475569; margin-bottom:4px;">Secretaría</label>
+            <select name="secretaria" class="form-select select-searchable">
+                <option value="">Todas las secretarías</option>
+                {% for sec in secretarias %}
+                <option value="{{ sec.pk }}" {% if filtros.secretaria == sec.pk|stringformat:"s" %}selected{% endif %}>{{ sec.nombre }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div>
+            <label style="display:block; font-size:0.78rem; font-weight:600; color:#475569; margin-bottom:4px;">Estado</label>
+            <select name="estado" class="form-select">
+                <option value="" {% if not filtros.estado %}selected{% endif %}>Todos</option>
+                <option value="activos" {% if filtros.estado == 'activos' %}selected{% endif %}>Activos</option>
+                <option value="inactivos" {% if filtros.estado == 'inactivos' %}selected{% endif %}>Inactivos</option>
+            </select>
+        </div>
+        <div style="display:flex; gap:8px;">
+            <button type="submit" class="btn btn-primary"><i class="fa-solid fa-magnifying-glass"></i> Filtrar</button>
+            <a href="{% url 'admin_tecnico_usuarios' %}" class="btn alt">Limpiar</a>
+        </div>
+    </form>
+</div>
+
+<!-- Tabla -->
+<div class="panel">
+    {% if usuarios %}
+    <div style="overflow-x:auto;">
+        <table style="width:100%; border-collapse:collapse; font-size:0.88rem;">
+            <thead>
+                <tr style="text-align:left; border-bottom:1px solid #e2e8f0; color:#64748b;">
+                    <th style="padding:10px 8px;">Usuario</th>
+                    <th style="padding:10px 8px;">Nombre completo</th>
+                    <th style="padding:10px 8px;">Rol</th>
+                    <th style="padding:10px 8px;">Secretaría / Dependencia</th>
+                    <th style="padding:10px 8px;">Estado</th>
+                    <th style="padding:10px 8px; text-align:right;">Acciones</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for u in usuarios %}
+                <tr style="border-bottom:1px solid #f1f5f9;">
+                    <td style="padding:10px 8px;">
+                        <strong>@{{ u.username }}</strong>
+                        {% if u.email %}<div style="font-size:0.78rem; color:#64748b;">{{ u.email }}</div>{% endif %}
+                    </td>
+                    <td style="padding:10px 8px;">{{ u.get_full_name|default:"—" }}</td>
+                    <td style="padding:10px 8px;">
+                        {% if u.perfil %}
+                            <span style="background:#eff6ff; color:#1d4ed8; padding:3px 9px; border-radius:999px; font-size:0.78rem; font-weight:600;">
+                                {{ u.perfil.get_rol_display }}
+                            </span>
+                        {% else %}
+                            <span style="color:#94a3b8;">Sin perfil</span>
+                        {% endif %}
+                    </td>
+                    <td style="padding:10px 8px;">
+                        {% if u.perfil %}
+                            {% if u.perfil.secretaria %}
+                                <div>{% include 'includes/secretaria_badge.html' with sec=u.perfil.secretaria mostrar_nombre=True %}</div>
+                            {% else %}
+                                <div>—</div>
+                            {% endif %}
+                            {% if u.perfil.direccion %}
+                                <div style="font-size:0.78rem; color:#64748b;">
+                                    <i class="fa-solid fa-level-up-alt fa-rotate-90" style="margin-right:4px;"></i>
+                                    {{ u.perfil.direccion.nombre }} ({{ u.perfil.direccion.get_tipo_display }})
+                                </div>
+                            {% endif %}
+                        {% else %}
+                            —
+                        {% endif %}
+                    </td>
+                    <td style="padding:10px 8px;">
+                        {% if u.is_active %}
+                            <span style="background:#dcfce7; color:#15803d; padding:3px 9px; border-radius:999px; font-size:0.78rem; font-weight:600;">Activo</span>
+                        {% else %}
+                            <span style="background:#fee2e2; color:#b91c1c; padding:3px 9px; border-radius:999px; font-size:0.78rem; font-weight:600;">Inactivo</span>
+                        {% endif %}
+                    </td>
+                    <td style="padding:10px 8px; text-align:right; white-space:nowrap;">
+                        <a href="{% url 'admin_tecnico_usuario_update' u.pk %}" class="btn alt" style="padding:4px 10px; font-size:0.8rem;" title="Editar">
+                            <i class="fa-solid fa-pen"></i> Editar
+                        </a>
+                        <a href="{% url 'admin_tecnico_usuario_password' u.pk %}" class="btn alt" style="padding:4px 10px; font-size:0.8rem;" title="Cambiar contraseña">
+                            <i class="fa-solid fa-key"></i> Clave
+                        </a>
+                        <form method="post" action="{% url 'admin_tecnico_usuario_toggle' u.pk %}" style="display:inline;" onsubmit="return confirm('¿Confirmás cambiar el estado de este usuario?');">
+                            {% csrf_token %}
+                            <button type="submit" class="btn alt" style="padding:4px 10px; font-size:0.8rem; {% if u.is_active %}color:#b91c1c;{% else %}color:#15803d;{% endif %}">
+                                {% if u.is_active %}
+                                    <i class="fa-solid fa-user-slash"></i> Desactivar
+                                {% else %}
+                                    <i class="fa-solid fa-user-check"></i> Activar
+                                {% endif %}
+                            </button>
+                        </form>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% if page_obj.has_other_pages %}
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-top:14px; flex-wrap:wrap; gap:10px; font-size:0.86rem; color:#64748b;">
+        <span>Página {{ page_obj.number }} de {{ page_obj.paginator.num_pages }} ({{ page_obj.paginator.count }} usuarios)</span>
+        <div style="display:flex; gap:6px;">
+            {% if page_obj.has_previous %}
+                <a href="?{% if querystring_sin_page %}{{ querystring_sin_page }}&{% endif %}page={{ page_obj.previous_page_number }}" class="btn alt">Anterior</a>
+            {% endif %}
+            {% if page_obj.has_next %}
+                <a href="?{% if querystring_sin_page %}{{ querystring_sin_page }}&{% endif %}page={{ page_obj.next_page_number }}" class="btn alt">Siguiente</a>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+    {% else %}
+    <p style="color:#64748b; margin:0;">No se encontraron usuarios operativos con los filtros aplicados.</p>
+    {% endif %}
+</div>
+{% endblock %}

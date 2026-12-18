@@ -5,7 +5,7 @@ Captura modificaciones de campos críticos en el ciclo de vida de cada Tarea.
 
 from django.db.models.signals import pre_save, post_save
 from django.dispatch import receiver
-from .models import Tarea, Proyecto, AmpliacionProyecto, ReconduccionTarea, EventoAgenda, AuditLog
+from .models import Tarea, Proyecto, AmpliacionProyecto, ReconduccionTarea, EventoAgenda, Eje, AuditLog
 
 
 # Campos sensibles a auditar en la Tarea
@@ -255,4 +255,54 @@ def auditar_evento_agenda(sender, instance, created, **kwargs):
             valor_nuevo=c['nuevo']
         )
     instance._evento_cambios = []
+
+
+@receiver(pre_save, sender=Eje)
+def capturar_cambios_eje(sender, instance, **kwargs):
+    """Captura cambios de nombre, tipo o estado activo en Eje."""
+    if not instance.pk:
+        instance._eje_cambios = [{
+            'accion': AuditLog.ACCION_CREACION,
+            'campo': 'nombre',
+            'anterior': None,
+            'nuevo': f"{instance.nombre} ({instance.get_tipo_display()})",
+        }]
+        return
+    try:
+        anterior = Eje.objects.get(pk=instance.pk)
+    except Eje.DoesNotExist:
+        instance._eje_cambios = []
+        return
+    cambios = []
+    if anterior.nombre != instance.nombre:
+        cambios.append({'accion': AuditLog.ACCION_MODIFICACION, 'campo': 'nombre', 'anterior': anterior.nombre, 'nuevo': instance.nombre})
+    if anterior.tipo != instance.tipo:
+        cambios.append({'accion': AuditLog.ACCION_MODIFICACION, 'campo': 'tipo', 'anterior': anterior.get_tipo_display(), 'nuevo': instance.get_tipo_display()})
+    if anterior.activo != instance.activo:
+        cambios.append({
+            'accion': AuditLog.ACCION_MODIFICACION,
+            'campo': 'activo',
+            'anterior': 'Activo' if anterior.activo else 'Inactivo',
+            'nuevo': 'Activo' if instance.activo else 'Inactivo',
+        })
+    instance._eje_cambios = cambios
+
+
+@receiver(post_save, sender=Eje)
+def auditar_eje(sender, instance, created, **kwargs):
+    """Registra en AuditLog los cambios de Eje con entidad='eje'."""
+    cambios = getattr(instance, '_eje_cambios', [])
+    usuario = getattr(instance, '_current_user', None)
+    for c in cambios:
+        AuditLog.objects.create(
+            entidad='eje',
+            entidad_id=instance.pk,
+            tarea=None,
+            usuario=usuario,
+            accion=c['accion'],
+            campo_modificado=c['campo'],
+            valor_anterior=c['anterior'],
+            valor_nuevo=c['nuevo'],
+        )
+    instance._eje_cambios = []
 

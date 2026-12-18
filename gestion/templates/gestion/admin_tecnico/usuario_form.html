@@ -1,0 +1,196 @@
+{% extends 'base/base_panel.html' %}
+
+{% block title %}{% if es_edicion %}Editar Usuario{% else %}Nuevo Usuario Operativo{% endif %} — Administración Técnica{% endblock %}
+
+{% block content %}
+<div class="panel" style="max-width:860px; margin:0 auto;">
+    <div style="margin-bottom:16px;">
+        <a href="{% url 'admin_tecnico_usuarios' %}" style="font-size:0.84rem; color:#2563eb; text-decoration:none;">
+            <i class="fa-solid fa-arrow-left"></i> Volver a Usuarios Operativos
+        </a>
+        <h1 style="margin:6px 0 0; font-size:1.3rem; color:#0f172a;">
+            {% if es_edicion %}
+                <i class="fa-solid fa-user-pen" style="color:#2563eb; margin-right:6px;"></i>
+                Editar Usuario: @{{ usuario_obj.username }}
+            {% else %}
+                <i class="fa-solid fa-user-plus" style="color:#2563eb; margin-right:6px;"></i>
+                Nuevo Usuario Operativo
+            {% endif %}
+        </h1>
+    </div>
+
+    <form method="post" novalidate>
+        {% csrf_token %}
+        {% if form.non_field_errors %}
+        <div style="background:#fee2e2; color:#991b1b; padding:10px 12px; border-radius:8px; margin-bottom:14px;">
+            {{ form.non_field_errors }}
+        </div>
+        {% endif %}
+
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:14px;">
+            <div>
+                <label style="display:block; font-size:0.84rem; font-weight:600; margin-bottom:4px;">{{ form.username.label }} *</label>
+                {{ form.username }}
+                {% if form.username.errors %}<div style="color:#b91c1c; font-size:0.8rem;">{{ form.username.errors }}</div>{% endif %}
+            </div>
+            <div>
+                <label style="display:block; font-size:0.84rem; font-weight:600; margin-bottom:4px;">{{ form.email.label }}</label>
+                {{ form.email }}
+                {% if form.email.errors %}<div style="color:#b91c1c; font-size:0.8rem;">{{ form.email.errors }}</div>{% endif %}
+            </div>
+            <div>
+                <label style="display:block; font-size:0.84rem; font-weight:600; margin-bottom:4px;">{{ form.first_name.label }}</label>
+                {{ form.first_name }}
+            </div>
+            <div>
+                <label style="display:block; font-size:0.84rem; font-weight:600; margin-bottom:4px;">{{ form.last_name.label }}</label>
+                {{ form.last_name }}
+            </div>
+            <div>
+                <label style="display:block; font-size:0.84rem; font-weight:600; margin-bottom:4px;">{{ form.telefono.label }}</label>
+                {{ form.telefono }}
+            </div>
+            <div>
+                <label style="display:block; font-size:0.84rem; font-weight:600; margin-bottom:4px;">{{ form.rol.label }} *</label>
+                {{ form.rol }}
+                {% if form.rol.errors %}<div style="color:#b91c1c; font-size:0.8rem;">{{ form.rol.errors }}</div>{% endif %}
+            </div>
+        </div>
+
+        <!-- Cascada Organizacional -->
+        <div id="bloque_organigrama" style="margin-top:16px; padding:14px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px;">
+            <div style="font-size:0.85rem; font-weight:700; color:#334155; margin-bottom:10px;">
+                <i class="fa-solid fa-sitemap" style="color:#0d9488; margin-right:6px;"></i>
+                Asignación en el Organigrama
+            </div>
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr)); gap:12px;">
+                <div id="wrap_secretaria">
+                    <label style="display:block; font-size:0.82rem; font-weight:600; margin-bottom:4px;">{{ form.secretaria.label }}</label>
+                    {{ form.secretaria }}
+                    {% if form.secretaria.errors %}<div style="color:#b91c1c; font-size:0.8rem;">{{ form.secretaria.errors }}</div>{% endif %}
+                </div>
+                <div id="wrap_direccion">
+                    <label style="display:block; font-size:0.82rem; font-weight:600; margin-bottom:4px;">{{ form.direccion.label }}</label>
+                    {{ form.direccion }}
+                    {% if form.direccion.errors %}<div style="color:#b91c1c; font-size:0.8rem;">{{ form.direccion.errors }}</div>{% endif %}
+                </div>
+                <div id="wrap_subdireccion">
+                    <label style="display:block; font-size:0.82rem; font-weight:600; margin-bottom:4px;">{{ form.subdireccion.label }}</label>
+                    {{ form.subdireccion }}
+                    {% if form.subdireccion.errors %}<div style="color:#b91c1c; font-size:0.8rem;">{{ form.subdireccion.errors }}</div>{% endif %}
+                </div>
+            </div>
+        </div>
+
+        {% if not es_edicion %}
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:14px; margin-top:16px;">
+            <div>
+                <label style="display:block; font-size:0.84rem; font-weight:600; margin-bottom:4px;">{{ form.password.label }} *</label>
+                {{ form.password }}
+                {% if form.password.errors %}<div style="color:#b91c1c; font-size:0.8rem;">{{ form.password.errors }}</div>{% endif %}
+            </div>
+            <div>
+                <label style="display:block; font-size:0.84rem; font-weight:600; margin-bottom:4px;">{{ form.password_confirm.label }} *</label>
+                {{ form.password_confirm }}
+                {% if form.password_confirm.errors %}<div style="color:#b91c1c; font-size:0.8rem;">{{ form.password_confirm.errors }}</div>{% endif %}
+            </div>
+        </div>
+        {% endif %}
+
+        <div style="margin-top:16px;">
+            <label style="display:inline-flex; align-items:center; gap:8px; cursor:pointer; font-size:0.88rem; font-weight:600;">
+                {{ form.is_active }} {{ form.is_active.label }}
+            </label>
+        </div>
+
+        <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:20px; padding-top:14px; border-top:1px solid #e2e8f0;">
+            <a href="{% url 'admin_tecnico_usuarios' %}" class="btn alt">Cancelar</a>
+            <button type="submit" class="btn btn-primary">
+                <i class="fa-solid fa-floppy-disk"></i> {% if es_edicion %}Guardar Cambios{% else %}Crear Usuario{% endif %}
+            </button>
+        </div>
+    </form>
+</div>
+
+<script>
+(function () {
+    const rolSel = document.getElementById('id_rol_admin_tec');
+    const secSel = document.getElementById('id_secretaria_admin_tec');
+    const dirSel = document.getElementById('id_direccion_admin_tec');
+    const subSel = document.getElementById('id_subdireccion_admin_tec');
+    const bloqueOrg = document.getElementById('bloque_organigrama');
+    const wrapSec = document.getElementById('wrap_secretaria');
+    const wrapDir = document.getElementById('wrap_direccion');
+    const wrapSub = document.getElementById('wrap_subdireccion');
+
+    let dependencias = [];
+
+    function filtrarOpciones() {
+        if (!secSel || !dirSel || !subSel) return;
+        const secId = secSel.value ? String(secSel.value) : '';
+        const dirActual = dirSel.value ? String(dirSel.value) : '';
+        const subActual = subSel.value ? String(subSel.value) : '';
+
+        // Reconstruir Direcciones (no subdirecciones) filtradas por Secretaría
+        const dirOpts = dependencias.filter(d =>
+            d.tipo !== 'SUBDIRECCION' && (!secId || String(d.area_id) === secId)
+        );
+        dirSel.innerHTML = '<option value="">---------</option>';
+        dirOpts.forEach(d => {
+            const opt = document.createElement('option');
+            opt.value = d.id;
+            opt.textContent = d.nombre;
+            if (String(d.id) === dirActual) opt.selected = true;
+            dirSel.appendChild(opt);
+        });
+
+        const dirSeleccionada = dirSel.value ? String(dirSel.value) : '';
+        // Reconstruir Subdirecciones filtradas por Secretaría y Dirección padre
+        const subOpts = dependencias.filter(d =>
+            d.tipo === 'SUBDIRECCION' &&
+            (!secId || String(d.area_id) === secId) &&
+            (!dirSeleccionada || String(d.padre_id) === dirSeleccionada)
+        );
+        subSel.innerHTML = '<option value="">---------</option>';
+        subOpts.forEach(d => {
+            const opt = document.createElement('option');
+            opt.value = d.id;
+            opt.textContent = d.nombre;
+            if (String(d.id) === subActual) opt.selected = true;
+            subSel.appendChild(opt);
+        });
+    }
+
+    function actualizarVisibilidadRol() {
+        if (!rolSel) return;
+        const rol = rolSel.value;
+        const necesitaOrg = ['SECRETARIA', 'DIRECCION', 'SUBDIRECCION'].includes(rol);
+        bloqueOrg.style.display = necesitaOrg ? '' : 'none';
+        wrapSec.style.display = necesitaOrg ? '' : 'none';
+        wrapDir.style.display = (rol === 'DIRECCION' || rol === 'SUBDIRECCION') ? '' : 'none';
+        wrapSub.style.display = (rol === 'SUBDIRECCION') ? '' : 'none';
+    }
+
+    fetch("{% url 'api_dependencias_cascada' %}")
+        .then(r => r.json())
+        .then(data => {
+            dependencias = data.dependencias || [];
+            filtrarOpciones();
+        })
+        .catch(() => {});
+
+    if (rolSel) rolSel.addEventListener('change', actualizarVisibilidadRol);
+    if (secSel) secSel.addEventListener('change', function () {
+        if (dirSel) dirSel.value = '';
+        if (subSel) subSel.value = '';
+        filtrarOpciones();
+    });
+    if (dirSel) dirSel.addEventListener('change', function () {
+        if (subSel) subSel.value = '';
+        filtrarOpciones();
+    });
+
+    actualizarVisibilidadRol();
+})();
+</script>
+{% endblock %}

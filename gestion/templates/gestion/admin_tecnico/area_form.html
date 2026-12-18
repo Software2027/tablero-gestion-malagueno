@@ -1,0 +1,98 @@
+{% extends 'base/base_panel.html' %}
+
+{% block title %}{% if es_edicion %}Editar Secretaría{% else %}Nueva Secretaría{% endif %} — Administración Técnica{% endblock %}
+
+{% block content %}
+<div class="panel" style="max-width:640px; margin:0 auto;">
+    <div style="margin-bottom:16px;">
+        <a href="{% url 'admin_tecnico_organigrama' %}" style="font-size:0.84rem; color:#2563eb; text-decoration:none;">
+            <i class="fa-solid fa-arrow-left"></i> Volver al Organigrama
+        </a>
+        <h1 style="margin:6px 0 0; font-size:1.3rem; color:#0f172a;">
+            <i class="fa-solid fa-building" style="color:#0d9488; margin-right:6px;"></i>
+            {% if es_edicion %}Editar Secretaría: {{ area_obj.nombre }}{% else %}Nueva Secretaría{% endif %}
+        </h1>
+    </div>
+
+    <form method="post" novalidate>
+        {% csrf_token %}
+        {% if form.non_field_errors %}
+        <div style="background:#fee2e2; color:#991b1b; padding:10px 12px; border-radius:8px; margin-bottom:14px;">
+            {{ form.non_field_errors }}
+        </div>
+        {% endif %}
+
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:14px;">
+            <div>
+                <label style="display:block; font-size:0.84rem; font-weight:600; margin-bottom:4px;">{{ form.nombre.label }} *</label>
+                {{ form.nombre }}
+                {% if form.nombre.errors %}<div style="color:#b91c1c; font-size:0.8rem;">{{ form.nombre.errors }}</div>{% endif %}
+            </div>
+            <div>
+                <label style="display:block; font-size:0.84rem; font-weight:600; margin-bottom:4px;">{{ form.codigo.label }} *</label>
+                {{ form.codigo }}
+                {% if form.codigo.errors %}<div style="color:#b91c1c; font-size:0.8rem;">{{ form.codigo.errors }}</div>{% endif %}
+            </div>
+            <div>
+                <label style="display:block; font-size:0.84rem; font-weight:600; margin-bottom:4px;">{{ form.responsable_nombre.label }}</label>
+                {{ form.responsable_nombre }}
+            </div>
+            <div>
+                <label style="display:block; font-size:0.84rem; font-weight:600; margin-bottom:4px;">{{ form.color_identificador.label }}</label>
+                <div style="display:flex; gap:8px; align-items:center;">
+                    <input type="color" id="color_picker_preview" value="#338c33" title="Selector visual de color"
+                           style="width:46px; height:40px; padding:2px; border:1px solid #cbd5e1; border-radius:8px; background:#fff; cursor:pointer; flex-shrink:0;">
+                    {{ form.color_identificador }}
+                </div>
+                <small style="color:#64748b; font-size:0.75rem;">Podés escribir o pegar el código hexadecimal (ej. #1e3a8a) o elegirlo con el selector.</small>
+                {% if form.color_identificador.errors %}<div style="color:#b91c1c; font-size:0.8rem;">{{ form.color_identificador.errors }}</div>{% endif %}
+            </div>
+        </div>
+
+        <div style="margin-top:14px;">
+            <label style="display:inline-flex; align-items:center; gap:8px; cursor:pointer; font-size:0.88rem; font-weight:600;">
+                {{ form.activo }} {{ form.activo.label }}
+            </label>
+        </div>
+
+        <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:20px; padding-top:14px; border-top:1px solid #e2e8f0;">
+            <a href="{% url 'admin_tecnico_organigrama' %}" class="btn alt">Cancelar</a>
+            <button type="submit" class="btn btn-primary">
+                <i class="fa-solid fa-floppy-disk"></i> {% if es_edicion %}Guardar Cambios{% else %}Crear Secretaría{% endif %}
+            </button>
+        </div>
+    </form>
+</div>
+
+<script>
+(function () {
+    const hexInput = document.getElementById('id_color_hex_admin');
+    const picker = document.getElementById('color_picker_preview');
+    if (!hexInput || !picker) return;
+
+    function normalizarHex(val) {
+        let v = (val || '').trim();
+        if (!v) return null;
+        if (!v.startsWith('#')) v = '#' + v;
+        if (/^#[0-9a-fA-F]{3}$/.test(v)) {
+            v = '#' + v[1] + v[1] + v[2] + v[2] + v[3] + v[3];
+        }
+        return /^#[0-9a-fA-F]{6}$/.test(v) ? v.toLowerCase() : null;
+    }
+
+    const inicial = normalizarHex(hexInput.value);
+    if (inicial) {
+        picker.value = inicial;
+    }
+
+    hexInput.addEventListener('input', function () {
+        const valido = normalizarHex(hexInput.value);
+        if (valido) picker.value = valido;
+    });
+
+    picker.addEventListener('input', function () {
+        hexInput.value = picker.value.toLowerCase();
+    });
+})();
+</script>
+{% endblock %}

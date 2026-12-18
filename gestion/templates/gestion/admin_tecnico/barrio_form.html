@@ -1,0 +1,47 @@
+{% extends 'base/base_panel.html' %}
+
+{% block title %}{% if es_edicion %}Editar Barrio{% else %}Nuevo Barrio{% endif %} — Administración Técnica{% endblock %}
+
+{% block content %}
+<div class="panel" style="max-width:620px; margin:0 auto;">
+    <div style="margin-bottom:16px;">
+        <a href="{% url 'admin_tecnico_barrios' %}" style="font-size:0.84rem; color:#2563eb; text-decoration:none;">
+            <i class="fa-solid fa-arrow-left"></i> Volver a Barrios
+        </a>
+        <h1 style="margin:6px 0 0; font-size:1.3rem; color:#0f172a;">
+            <i class="fa-solid fa-location-dot" style="color:#d97706; margin-right:6px;"></i>
+            {% if es_edicion %}Editar Barrio: {{ barrio_obj.nombre }}{% else %}Nuevo Barrio{% endif %}
+        </h1>
+    </div>
+
+    <form method="post" novalidate>
+        {% csrf_token %}
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:14px;">
+            <div>
+                <label style="display:block; font-size:0.84rem; font-weight:600; margin-bottom:4px;">{{ form.nombre.label }} *</label>
+                {{ form.nombre }}
+                {% if form.nombre.errors %}<div style="color:#b91c1c; font-size:0.8rem;">{{ form.nombre.errors }}</div>{% endif %}
+            </div>
+            <div>
+                <label style="display:block; font-size:0.84rem; font-weight:600; margin-bottom:4px;">{{ form.tipo_urbanizacion.label }} *</label>
+                {{ form.tipo_urbanizacion }}
+            </div>
+            <div>
+                <label style="display:block; font-size:0.84rem; font-weight:600; margin-bottom:4px;">{{ form.cantidad_viviendas.label }}</label>
+                {{ form.cantidad_viviendas }}
+            </div>
+            <div>
+                <label style="display:block; font-size:0.84rem; font-weight:600; margin-bottom:4px;">{{ form.poblacion_estimada.label }}</label>
+                {{ form.poblacion_estimada }}
+            </div>
+        </div>
+
+        <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:20px; padding-top:14px; border-top:1px solid #e2e8f0;">
+            <a href="{% url 'admin_tecnico_barrios' %}" class="btn alt">Cancelar</a>
+            <button type="submit" class="btn btn-primary">
+                <i class="fa-solid fa-floppy-disk"></i> {% if es_edicion %}Guardar Cambios{% else %}Crear Barrio{% endif %}
+            </button>
+        </div>
+    </form>
+</div>
+{% endblock %}

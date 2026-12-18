@@ -1,0 +1,120 @@
+{% extends 'base/base_panel.html' %}
+
+{% block title %}{% if es_edicion %}Editar Dependencia{% else %}Nueva Dependencia{% endif %} — Administración Técnica{% endblock %}
+
+{% block content %}
+<div class="panel" style="max-width:680px; margin:0 auto;">
+    <div style="margin-bottom:16px;">
+        <a href="{% url 'admin_tecnico_organigrama' %}" style="font-size:0.84rem; color:#2563eb; text-decoration:none;">
+            <i class="fa-solid fa-arrow-left"></i> Volver al Organigrama
+        </a>
+        <h1 style="margin:6px 0 0; font-size:1.3rem; color:#0f172a;">
+            <i class="fa-solid fa-sitemap" style="color:#0d9488; margin-right:6px;"></i>
+            {% if es_edicion %}Editar Dependencia: {{ dir_obj.nombre }}{% else %}Nueva Dirección / Subdirección{% endif %}
+        </h1>
+    </div>
+
+    <form method="post" novalidate>
+        {% csrf_token %}
+        {% if form.non_field_errors %}
+        <div style="background:#fee2e2; color:#991b1b; padding:10px 12px; border-radius:8px; margin-bottom:14px;">
+            {{ form.non_field_errors }}
+        </div>
+        {% endif %}
+
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:14px;">
+            <div>
+                <label style="display:block; font-size:0.84rem; font-weight:600; margin-bottom:4px;">{{ form.area.label }} *</label>
+                {{ form.area }}
+                {% if form.area.errors %}<div style="color:#b91c1c; font-size:0.8rem;">{{ form.area.errors }}</div>{% endif %}
+            </div>
+            <div>
+                <label style="display:block; font-size:0.84rem; font-weight:600; margin-bottom:4px;">{{ form.tipo.label }} *</label>
+                {{ form.tipo }}
+                {% if form.tipo.errors %}<div style="color:#b91c1c; font-size:0.8rem;">{{ form.tipo.errors }}</div>{% endif %}
+            </div>
+            <div id="wrap_padre_dir" style="grid-column:1 / -1;">
+                <label style="display:block; font-size:0.84rem; font-weight:600; margin-bottom:4px;">{{ form.padre.label }}</label>
+                {{ form.padre }}
+                {% if form.padre.errors %}<div style="color:#b91c1c; font-size:0.8rem;">{{ form.padre.errors }}</div>{% endif %}
+            </div>
+            <div>
+                <label style="display:block; font-size:0.84rem; font-weight:600; margin-bottom:4px;">{{ form.nombre.label }} *</label>
+                {{ form.nombre }}
+                {% if form.nombre.errors %}<div style="color:#b91c1c; font-size:0.8rem;">{{ form.nombre.errors }}</div>{% endif %}
+            </div>
+            <div>
+                <label style="display:block; font-size:0.84rem; font-weight:600; margin-bottom:4px;">{{ form.responsable_nombre.label }}</label>
+                {{ form.responsable_nombre }}
+            </div>
+            <div>
+                <label style="display:block; font-size:0.84rem; font-weight:600; margin-bottom:4px;">{{ form.orden.label }}</label>
+                {{ form.orden }}
+            </div>
+        </div>
+
+        <div style="margin-top:14px;">
+            <label style="display:inline-flex; align-items:center; gap:8px; cursor:pointer; font-size:0.88rem; font-weight:600;">
+                {{ form.activo }} {{ form.activo.label }}
+            </label>
+        </div>
+
+        <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:20px; padding-top:14px; border-top:1px solid #e2e8f0;">
+            <a href="{% url 'admin_tecnico_organigrama' %}" class="btn alt">Cancelar</a>
+            <button type="submit" class="btn btn-primary">
+                <i class="fa-solid fa-floppy-disk"></i> {% if es_edicion %}Guardar Cambios{% else %}Crear Dependencia{% endif %}
+            </button>
+        </div>
+    </form>
+</div>
+
+<script>
+(function () {
+    const areaSel = document.getElementById('id_area_dir_admin');
+    const tipoSel = document.getElementById('id_tipo_dir_admin');
+    const padreSel = document.getElementById('id_padre_dir_admin');
+    const wrapPadre = document.getElementById('wrap_padre_dir');
+    let dependencias = [];
+
+    function actualizarPadre() {
+        if (!tipoSel || !wrapPadre || !padreSel) return;
+        const esSub = tipoSel.value === 'SUBDIRECCION';
+        wrapPadre.style.display = esSub ? '' : 'none';
+        if (!esSub) {
+            padreSel.value = '';
+            return;
+        }
+        if (dependencias.length && areaSel) {
+            const areaId = areaSel.value ? String(areaSel.value) : '';
+            const actual = padreSel.value ? String(padreSel.value) : '';
+            const opts = dependencias.filter(d =>
+                d.tipo !== 'SUBDIRECCION' && (!areaId || String(d.area_id) === areaId)
+            );
+            padreSel.innerHTML = '<option value="">---------</option>';
+            opts.forEach(d => {
+                const opt = document.createElement('option');
+                opt.value = d.id;
+                opt.textContent = d.nombre;
+                if (String(d.id) === actual) opt.selected = true;
+                padreSel.appendChild(opt);
+            });
+        }
+    }
+
+    fetch("{% url 'api_dependencias_cascada' %}")
+        .then(r => r.json())
+        .then(data => {
+            dependencias = data.dependencias || [];
+            actualizarPadre();
+        })
+        .catch(() => {});
+
+    if (tipoSel) tipoSel.addEventListener('change', actualizarPadre);
+    if (areaSel) areaSel.addEventListener('change', function () {
+        if (padreSel) padreSel.value = '';
+        actualizarPadre();
+    });
+    actualizarPadre();
+})();
+</script>
+{% endblock %}

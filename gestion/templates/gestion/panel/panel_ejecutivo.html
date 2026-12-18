@@ -276,21 +276,21 @@
         <a href="{% url 'gestion:proyecto_detail' p.pk %}" style="text-decoration: none; background: #fff; border: 1px solid #ddd6fe; border-radius: 8px; padding: 9px 12px; display: block;">
             <div style="font-size: 11px; font-weight: 800; color: #7c3aed; text-transform: uppercase;">Proyecto para validar</div>
             <div style="font-size: 13px; font-weight: 700; color: #0f172a; margin-top: 2px;">{{ p.nombre }}</div>
-            <div class="muted" style="font-size: 11px;">{{ p.secretaria_responsable.codigo }} · {{ p.avance_ponderado }}%</div>
+            <div class="muted" style="font-size: 11px;">{% include 'includes/secretaria_badge.html' with sec=p.secretaria_responsable %} · {{ p.avance_ponderado }}%</div>
         </a>
         {% endfor %}
         {% for t in tareas_por_validar %}
         <a href="{% url 'tarea_seguimiento' t.pk %}" style="text-decoration: none; background: #fff; border: 1px solid #ddd6fe; border-radius: 8px; padding: 9px 12px; display: block;">
             <div style="font-size: 11px; font-weight: 800; color: #7c3aed; text-transform: uppercase;">Tarea para validar</div>
             <div style="font-size: 13px; font-weight: 700; color: #0f172a; margin-top: 2px;">{{ t.titulo }}</div>
-            <div class="muted" style="font-size: 11px;">{{ t.area_principal.codigo }} · {{ t.porcentaje_general }}%</div>
+            <div class="muted" style="font-size: 11px;">{% include 'includes/secretaria_badge.html' with sec=t.area_principal %} · {{ t.porcentaje_general }}%</div>
         </a>
         {% endfor %}
         {% for tv in tareas_vencidas_recientes %}
         <a href="{% url 'tarea_seguimiento' tv.pk %}" style="text-decoration: none; background: #fff; border: 1px solid #fecaca; border-radius: 8px; padding: 9px 12px; display: block;">
             <div style="font-size: 11px; font-weight: 800; color: #dc2626; text-transform: uppercase;">Tarea vencida</div>
             <div style="font-size: 13px; font-weight: 700; color: #0f172a; margin-top: 2px;">{{ tv.titulo }}</div>
-            <div class="muted" style="font-size: 11px;">Venció: {{ tv.fecha_limite|date:"d/m/Y" }} · {{ tv.area_principal.codigo }}</div>
+            <div class="muted" style="font-size: 11px;">Venció: {{ tv.fecha_limite|date:"d/m/Y" }} · {% include 'includes/secretaria_badge.html' with sec=tv.area_principal %}</div>
         </a>
         {% endfor %}
     </div>
@@ -323,7 +323,7 @@
                             {% if p.es_prioritario_intendencia %}<i class="fa-solid fa-star" style="color: #eab308;"></i> {% endif %}{{ p.nombre }}
                         </div>
                         <div class="muted" style="font-size: 11px; margin-top: 3px; display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;">
-                            <span>{{ p.secretaria_responsable.codigo }} · {{ p.avance_ponderado }}%</span>
+                            <span>{% include 'includes/secretaria_badge.html' with sec=p.secretaria_responsable %} · {{ p.avance_ponderado }}%</span>
                             {% if p.pk in proyectos_compartidos_ids %}
                             <span style="background: #ccfbf1; color: #0f766e; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 4px;">
                                 {% if es_secretaria_panel and sec_usuario_id and p.secretaria_responsable_id != sec_usuario_id %}Supervisión{% else %}Compartido{% endif %}
@@ -375,7 +375,7 @@
                             {% if t.esta_vencida %}<i class="fa-solid fa-triangle-exclamation" style="color: #dc2626;" title="Vencida"></i> {% endif %}{{ t.titulo }}
                         </div>
                         <div class="muted" style="font-size: 11px; margin-top: 3px; display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;">
-                            <span>{{ t.area_principal.codigo }}{% if t.direccion %} · {{ t.direccion.nombre|truncatechars:22 }}{% endif %} · {{ t.porcentaje_general }}%</span>
+                            <span>{% include 'includes/secretaria_badge.html' with sec=t.area_principal %}{% if t.direccion %} · {{ t.direccion.nombre|truncatechars:22 }}{% endif %} · {{ t.porcentaje_general }}%</span>
                             {% if t.es_otra %}
                             <span style="background: #e0f2fe; color: #0369a1; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 4px;">Colaborativa</span>
                             {% endif %}

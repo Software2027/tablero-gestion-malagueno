@@ -1,0 +1,134 @@
+{% extends 'base/base_panel.html' %}
+
+{% block title %}Organigrama Municipal — Administración Técnica{% endblock %}
+
+{% block content %}
+<div class="panel" style="margin-bottom:16px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+        <div>
+            <a href="{% url 'admin_tecnico_home' %}" style="font-size:0.84rem; color:#2563eb; text-decoration:none;">
+                <i class="fa-solid fa-arrow-left"></i> Volver a Administración Técnica
+            </a>
+            <h1 style="margin:4px 0 0; font-size:1.3rem; color:#0f172a;">
+                <i class="fa-solid fa-sitemap" style="color:#0d9488; margin-right:6px;"></i>
+                Organigrama Municipal
+            </h1>
+            <p style="margin:2px 0 0; color:#64748b; font-size:0.86rem;">
+                Secretarías, Direcciones y Subdirecciones. Las desactivaciones preservan el historial de proyectos y tareas.
+            </p>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <a href="{% url 'admin_tecnico_area_create' %}" class="btn btn-primary">
+                <i class="fa-solid fa-plus"></i> Nueva Secretaría
+            </a>
+            <a href="{% url 'admin_tecnico_dir_create' %}" class="btn alt">
+                <i class="fa-solid fa-plus"></i> Nueva Dirección / Subdirección
+            </a>
+        </div>
+    </div>
+</div>
+
+{% if estructura %}
+<div style="display:flex; flex-direction:column; gap:14px;">
+    {% for bloque in estructura %}
+    {% with sec=bloque.secretaria %}
+    <div class="panel" style="border-left:4px solid {{ sec.color_identificador|default:'#0d9488' }};">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding-bottom:10px; border-bottom:1px solid #f1f5f9;">
+            <div>
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <strong style="font-size:1.05rem; color:#0f172a;">{{ sec.nombre }}</strong>
+                    <span style="background:#f1f5f9; color:#334155; padding:2px 8px; border-radius:6px; font-size:0.75rem; font-weight:600;">{{ sec.codigo }}</span>
+                    {% if sec.activo %}
+                        <span style="background:#dcfce7; color:#15803d; padding:2px 8px; border-radius:999px; font-size:0.75rem; font-weight:600;">Activa</span>
+                    {% else %}
+                        <span style="background:#fee2e2; color:#b91c1c; padding:2px 8px; border-radius:999px; font-size:0.75rem; font-weight:600;">Inactiva</span>
+                    {% endif %}
+                </div>
+                {% if sec.responsable_nombre %}
+                <div style="font-size:0.82rem; color:#64748b; margin-top:2px;">Responsable: {{ sec.responsable_nombre }}</div>
+                {% endif %}
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <a href="{% url 'admin_tecnico_dir_create' %}?area={{ sec.pk }}" class="btn alt" style="padding:4px 10px; font-size:0.8rem;">
+                    <i class="fa-solid fa-plus"></i> Agregar Dependencia
+                </a>
+                <a href="{% url 'admin_tecnico_area_update' sec.pk %}" class="btn alt" style="padding:4px 10px; font-size:0.8rem;">
+                    <i class="fa-solid fa-pen"></i> Editar
+                </a>
+                <form method="post" action="{% url 'admin_tecnico_area_toggle' sec.pk %}" style="display:inline;" onsubmit="return confirm('¿Confirmás cambiar el estado de esta Secretaría?');">
+                    {% csrf_token %}
+                    <button type="submit" class="btn alt" style="padding:4px 10px; font-size:0.8rem; {% if sec.activo %}color:#b91c1c;{% else %}color:#15803d;{% endif %}">
+                        {% if sec.activo %}Desactivar{% else %}Activar{% endif %}
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        {% if bloque.rama %}
+        <div style="margin-top:10px; display:flex; flex-direction:column; gap:8px;">
+            {% for nodo in bloque.rama %}
+            {% with dep=nodo.dep %}
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:8px 12px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                    <div>
+                        <span style="font-weight:600; color:#0f172a;">{{ dep.nombre }}</span>
+                        <span style="font-size:0.75rem; color:#64748b; margin-left:6px;">({{ dep.get_tipo_display }})</span>
+                        {% if not dep.activo %}
+                            <span style="background:#fee2e2; color:#b91c1c; padding:1px 7px; border-radius:999px; font-size:0.72rem; font-weight:600; margin-left:4px;">Inactiva</span>
+                        {% endif %}
+                        {% if dep.responsable_nombre %}
+                            <span style="font-size:0.78rem; color:#64748b; margin-left:8px;">· {{ dep.responsable_nombre }}</span>
+                        {% endif %}
+                    </div>
+                    <div style="display:flex; gap:6px;">
+                        <a href="{% url 'admin_tecnico_dir_update' dep.pk %}" class="btn alt" style="padding:3px 9px; font-size:0.78rem;">Editar</a>
+                        <form method="post" action="{% url 'admin_tecnico_dir_toggle' dep.pk %}" style="display:inline;">
+                            {% csrf_token %}
+                            <button type="submit" class="btn alt" style="padding:3px 9px; font-size:0.78rem; {% if dep.activo %}color:#b91c1c;{% else %}color:#15803d;{% endif %}">
+                                {% if dep.activo %}Desactivar{% else %}Activar{% endif %}
+                            </button>
+                        </form>
+                    </div>
+                </div>
+
+                {% if nodo.hijas %}
+                <div style="margin-top:8px; padding-left:18px; border-left:2px solid #cbd5e1; display:flex; flex-direction:column; gap:6px;">
+                    {% for sub in nodo.hijas %}
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; background:#ffffff; padding:6px 10px; border-radius:6px; border:1px solid #e2e8f0;">
+                        <div>
+                            <span style="font-size:0.88rem; color:#1e293b;">{{ sub.nombre }}</span>
+                            <span style="font-size:0.74rem; color:#64748b; margin-left:4px;">(Subdirección)</span>
+                            {% if not sub.activo %}
+                                <span style="background:#fee2e2; color:#b91c1c; padding:1px 7px; border-radius:999px; font-size:0.72rem; font-weight:600; margin-left:4px;">Inactiva</span>
+                            {% endif %}
+                        </div>
+                        <div style="display:flex; gap:6px;">
+                            <a href="{% url 'admin_tecnico_dir_update' sub.pk %}" class="btn alt" style="padding:2px 8px; font-size:0.76rem;">Editar</a>
+                            <form method="post" action="{% url 'admin_tecnico_dir_toggle' sub.pk %}" style="display:inline;">
+                                {% csrf_token %}
+                                <button type="submit" class="btn alt" style="padding:2px 8px; font-size:0.76rem; {% if sub.activo %}color:#b91c1c;{% else %}color:#15803d;{% endif %}">
+                                    {% if sub.activo %}Desactivar{% else %}Activar{% endif %}
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% endif %}
+            </div>
+            {% endwith %}
+            {% endfor %}
+        </div>
+        {% else %}
+        <p style="margin:10px 0 0; font-size:0.85rem; color:#64748b;">Sin direcciones registradas en esta Secretaría.</p>
+        {% endif %}
+    </div>
+    {% endwith %}
+    {% endfor %}
+</div>
+{% else %}
+<div class="panel">
+    <p style="margin:0; color:#64748b;">No hay Secretarías registradas todavía.</p>
+</div>
+{% endif %}
+{% endblock %}

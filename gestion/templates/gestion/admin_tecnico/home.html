@@ -1,0 +1,140 @@
+{% extends 'base/base_panel.html' %}
+
+{% block title %}Administración Técnica{% endblock %}
+
+{% block content %}
+<div class="panel" style="margin-bottom: 18px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+        <div>
+            <h1 style="margin:0; font-size:1.35rem; color:#0f172a;">
+                <i class="fa-solid fa-screwdriver-wrench" style="color:#1e3a8a; margin-right:8px;"></i>
+                Administración Técnica (DEV)
+            </h1>
+            <p style="margin:4px 0 0; color:#64748b; font-size:0.9rem;">
+                Gestión centralizada de usuarios operativos, organigrama municipal, barrios y auditoría del sistema.
+            </p>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <a href="/admin/" target="_blank" rel="noopener" class="btn alt">
+                <i class="fa-solid fa-shield-halved"></i> Respaldo Django Admin
+            </a>
+        </div>
+    </div>
+</div>
+
+<!-- Tarjetas de resumen y accesos rápidos -->
+<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:14px; margin-bottom:20px;">
+    <div class="panel" style="border-left:4px solid #2563eb;">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+            <span style="color:#64748b; font-size:0.82rem; font-weight:600;">USUARIOS OPERATIVOS</span>
+            <i class="fa-solid fa-users" style="color:#2563eb;"></i>
+        </div>
+        <div style="font-size:1.75rem; font-weight:700; color:#0f172a; margin:6px 0;">{{ usuarios_activos }}</div>
+        <div style="font-size:0.8rem; color:#64748b; margin-bottom:12px;">
+            Activos ({{ usuarios_inactivos }} inactivos)
+        </div>
+        <a href="{% url 'admin_tecnico_usuarios' %}" class="btn btn-primary" style="width:100%; justify-content:center;">
+            Gestionar Usuarios
+        </a>
+    </div>
+
+    <div class="panel" style="border-left:4px solid #0d9488;">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+            <span style="color:#64748b; font-size:0.82rem; font-weight:600;">ORGANIGRAMA</span>
+            <i class="fa-solid fa-sitemap" style="color:#0d9488;"></i>
+        </div>
+        <div style="font-size:1.75rem; font-weight:700; color:#0f172a; margin:6px 0;">{{ secretarias_activas }}</div>
+        <div style="font-size:0.8rem; color:#64748b; margin-bottom:12px;">
+            Secretarías activas · {{ direcciones_activas }} dependencias
+        </div>
+        <a href="{% url 'admin_tecnico_organigrama' %}" class="btn btn-primary" style="width:100%; justify-content:center;">
+            Gestionar Organigrama
+        </a>
+    </div>
+
+    <div class="panel" style="border-left:4px solid #d97706;">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+            <span style="color:#64748b; font-size:0.82rem; font-weight:600;">BARRIOS</span>
+            <i class="fa-solid fa-location-dot" style="color:#d97706;"></i>
+        </div>
+        <div style="font-size:1.75rem; font-weight:700; color:#0f172a; margin:6px 0;">{{ barrios_total }}</div>
+        <div style="font-size:0.8rem; color:#64748b; margin-bottom:12px;">
+            Registrados en catálogo territorial
+        </div>
+        <a href="{% url 'admin_tecnico_barrios' %}" class="btn btn-primary" style="width:100%; justify-content:center;">
+            Gestionar Barrios
+        </a>
+    </div>
+
+    <div class="panel" style="border-left:4px solid #7c3aed;">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+            <span style="color:#64748b; font-size:0.82rem; font-weight:600;">AUDITORÍA Y REGISTROS</span>
+            <i class="fa-solid fa-clipboard-list" style="color:#7c3aed;"></i>
+        </div>
+        <div style="font-size:1.75rem; font-weight:700; color:#0f172a; margin:6px 0;">{{ auditoria_total }}</div>
+        <div style="font-size:0.8rem; color:#64748b; margin-bottom:12px;">
+            Eventos registrados (Ejes, Proyectos, Tareas...)
+        </div>
+        <a href="{% url 'admin_tecnico_auditoria' %}" class="btn btn-primary" style="width:100%; justify-content:center;">
+            Ver Registros
+        </a>
+    </div>
+</div>
+
+<!-- Últimos movimientos de auditoría -->
+<div class="panel">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
+        <h2 style="margin:0; font-size:1.05rem; color:#0f172a;">
+            <i class="fa-solid fa-clock-rotate-left" style="color:#475569; margin-right:6px;"></i>
+            Últimos 12 registros del sistema
+        </h2>
+        <a href="{% url 'admin_tecnico_auditoria' %}" class="btn alt">Ver historial completo</a>
+    </div>
+    {% if ultimos_logs %}
+    <div style="overflow-x:auto;">
+        <table style="width:100%; border-collapse:collapse; font-size:0.88rem;">
+            <thead>
+                <tr style="text-align:left; border-bottom:1px solid #e2e8f0; color:#64748b;">
+                    <th style="padding:8px;">Fecha / Hora</th>
+                    <th style="padding:8px;">Usuario</th>
+                    <th style="padding:8px;">Entidad</th>
+                    <th style="padding:8px;">Acción</th>
+                    <th style="padding:8px;">Detalle</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for log in ultimos_logs %}
+                <tr style="border-bottom:1px solid #f1f5f9;">
+                    <td style="padding:8px; white-space:nowrap;">{{ log.timestamp|date:"d/m/Y H:i" }}</td>
+                    <td style="padding:8px;">
+                        {% if log.usuario %}
+                            <strong>{{ log.usuario.get_full_name|default:log.usuario.username }}</strong>
+                            <div style="font-size:0.78rem; color:#64748b;">
+                                @{{ log.usuario.username }}
+                                {% if log.usuario.perfil %} · {{ log.usuario.perfil.get_rol_display }}{% endif %}
+                            </div>
+                        {% else %}
+                            <span style="color:#64748b;">Sistema</span>
+                        {% endif %}
+                    </td>
+                    <td style="padding:8px;">
+                        <span style="background:#f1f5f9; color:#334155; padding:2px 8px; border-radius:999px; font-size:0.78rem; font-weight:600;">
+                            {{ log.get_entidad_display }} #{{ log.entidad_id }}
+                        </span>
+                    </td>
+                    <td style="padding:8px;">{{ log.get_accion_display }}</td>
+                    <td style="padding:8px; color:#475569;">
+                        {% if log.campo_modificado %}<strong>{{ log.campo_modificado }}:</strong> {% endif %}
+                        {% if log.valor_anterior %}{{ log.valor_anterior|truncatechars:40 }} &rarr; {% endif %}
+                        {{ log.valor_nuevo|default:"—"|truncatechars:60 }}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p style="color:#64748b; margin:0;">No hay registros de auditoría aún.</p>
+    {% endif %}
+</div>
+{% endblock %}

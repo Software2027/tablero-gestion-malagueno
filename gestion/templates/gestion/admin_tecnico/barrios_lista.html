@@ -1,0 +1,93 @@
+{% extends 'base/base_panel.html' %}
+
+{% block title %}Barrios — Administración Técnica{% endblock %}
+
+{% block content %}
+<div class="panel" style="margin-bottom:16px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+        <div>
+            <a href="{% url 'admin_tecnico_home' %}" style="font-size:0.84rem; color:#2563eb; text-decoration:none;">
+                <i class="fa-solid fa-arrow-left"></i> Volver a Administración Técnica
+            </a>
+            <h1 style="margin:4px 0 0; font-size:1.3rem; color:#0f172a;">
+                <i class="fa-solid fa-location-dot" style="color:#d97706; margin-right:6px;"></i>
+                Catálogo de Barrios
+            </h1>
+        </div>
+        <a href="{% url 'admin_tecnico_barrio_create' %}" class="btn btn-primary">
+            <i class="fa-solid fa-plus"></i> Nuevo Barrio
+        </a>
+    </div>
+</div>
+
+<div class="panel" style="margin-bottom:16px;">
+    <form method="get" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:10px; align-items:end;">
+        <div>
+            <label style="display:block; font-size:0.78rem; font-weight:600; color:#475569; margin-bottom:4px;">Buscar por nombre</label>
+            <input type="text" name="q" value="{{ filtros.q }}" class="form-input" placeholder="Nombre del barrio...">
+        </div>
+        <div>
+            <label style="display:block; font-size:0.78rem; font-weight:600; color:#475569; margin-bottom:4px;">Tipo de urbanización</label>
+            <select name="tipo" class="form-select">
+                <option value="">Todos</option>
+                {% for val, lbl in tipos_barrio %}
+                <option value="{{ val }}" {% if filtros.tipo == val %}selected{% endif %}>{{ lbl }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div style="display:flex; gap:8px;">
+            <button type="submit" class="btn btn-primary"><i class="fa-solid fa-magnifying-glass"></i> Filtrar</button>
+            <a href="{% url 'admin_tecnico_barrios' %}" class="btn alt">Limpiar</a>
+        </div>
+    </form>
+</div>
+
+<div class="panel">
+    {% if barrios %}
+    <div style="overflow-x:auto;">
+        <table style="width:100%; border-collapse:collapse; font-size:0.88rem;">
+            <thead>
+                <tr style="text-align:left; border-bottom:1px solid #e2e8f0; color:#64748b;">
+                    <th style="padding:10px 8px;">Nombre</th>
+                    <th style="padding:10px 8px;">Tipo</th>
+                    <th style="padding:10px 8px;">Viviendas</th>
+                    <th style="padding:10px 8px;">Población estimada</th>
+                    <th style="padding:10px 8px; text-align:right;">Acciones</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for b in barrios %}
+                <tr style="border-bottom:1px solid #f1f5f9;">
+                    <td style="padding:10px 8px;"><strong>{{ b.nombre }}</strong></td>
+                    <td style="padding:10px 8px;">{{ b.get_tipo_urbanizacion_display }}</td>
+                    <td style="padding:10px 8px;">{{ b.cantidad_viviendas|default:"—" }}</td>
+                    <td style="padding:10px 8px;">{{ b.poblacion_estimada|default:"—" }}</td>
+                    <td style="padding:10px 8px; text-align:right;">
+                        <a href="{% url 'admin_tecnico_barrio_update' b.pk %}" class="btn alt" style="padding:4px 10px; font-size:0.8rem;">
+                            <i class="fa-solid fa-pen"></i> Editar
+                        </a>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% if page_obj.has_other_pages %}
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-top:14px; flex-wrap:wrap; gap:10px; font-size:0.86rem; color:#64748b;">
+        <span>Página {{ page_obj.number }} de {{ page_obj.paginator.num_pages }} ({{ page_obj.paginator.count }} barrios)</span>
+        <div style="display:flex; gap:6px;">
+            {% if page_obj.has_previous %}
+                <a href="?{% if querystring_sin_page %}{{ querystring_sin_page }}&{% endif %}page={{ page_obj.previous_page_number }}" class="btn alt">Anterior</a>
+            {% endif %}
+            {% if page_obj.has_next %}
+                <a href="?{% if querystring_sin_page %}{{ querystring_sin_page }}&{% endif %}page={{ page_obj.next_page_number }}" class="btn alt">Siguiente</a>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+    {% else %}
+    <p style="color:#64748b; margin:0;">No hay barrios registrados con esos filtros.</p>
+    {% endif %}
+</div>
+{% endblock %}

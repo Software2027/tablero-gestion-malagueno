@@ -12,7 +12,7 @@ from django.core.cache import cache
 from django.test import TestCase
 from django.urls import reverse
 
-from gestion.models import Area, Eje, Proyecto, Tarea, Barrio, PerfilUsuario
+from gestion.models import Area, Direccion, Eje, Proyecto, Tarea, Barrio, PerfilUsuario
 
 
 class EstadisticasModuloTestCase(TestCase):
@@ -106,3 +106,38 @@ class EstadisticasModuloTestCase(TestCase):
         resp_pdf = self.client.get(reverse('gestion:estadisticas_export_pdf'))
         self.assertEqual(resp_pdf.status_code, 200)
         self.assertContains(resp_pdf, 'Informe Estadístico de Gestión')
+
+    def test_filtro_alcance_propias_vs_compartidas(self):
+        dir_obras = Direccion.objects.create(area=self.area_obras, nombre='Dir. Obras Est')
+        self.proy_salud.direcciones_intervinientes.add(dir_obras)
+        self.t_salud.es_otra = True
+        self.t_salud.save(update_fields=['es_otra'])
+        self.t_salud.direcciones_invitadas.add(dir_obras)
+
+        self.client.login(username='est.int', password='Password123!')
+
+        # Filtrando secretaría Obras + alcance propias -> 1 proyecto, 1 tarea
+        resp_propias = self.client.get(
+            reverse('gestion:estadisticas_dashboard'),
+            {'secretaria': self.area_obras.pk, 'alcance': 'propias'},
+        )
+        self.assertEqual(resp_propias.status_code, 200)
+        self.assertEqual(resp_propias.context['total_proyectos'], 1)
+        self.assertEqual(resp_propias.context['total_tareas'], 1)
+
+        # Filtrando secretaría Obras + alcance compartidas -> proyecto de Salud donde colabora Obras
+        resp_comp = self.client.get(
+            reverse('gestion:estadisticas_dashboard'),
+            {'secretaria': self.area_obras.pk, 'alcance': 'compartidas'},
+        )
+        self.assertEqual(resp_comp.status_code, 200)
+        self.assertEqual(resp_comp.context['total_proyectos'], 1)
+        self.assertEqual(resp_comp.context['total_tareas'], 1)
+
+        # Matriz sin filtro de alcance muestra desglose Propias vs Compartidas para Obras
+        resp_todas = self.client.get(reverse('gestion:estadisticas_dashboard'))
+        fila_obras = next(f for f in resp_todas.context['matriz_areas'] if f['area'].pk == self.area_obras.pk)
+        self.assertEqual(fila_obras['propias_proyectos'], 1)
+        self.assertEqual(fila_obras['compartidos_proyectos'], 1)
+        self.assertEqual(fila_obras['propias_tareas'], 1)
+        self.assertEqual(fila_obras['compartidas_tareas'], 1)

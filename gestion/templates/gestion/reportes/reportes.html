@@ -143,10 +143,13 @@
                 {% for item in matriz_areas %}
                 <tr>
                     <td>
-                        <a href="{% url 'area_detalle' item.area.pk %}" class="task-name-link">
-                            {{ item.area.nombre }}
-                        </a>
-                        <div class="muted">{{ item.area.responsable_nombre }}</div>
+                        <div style="display:flex; align-items:center; gap:6px;">
+                            <span style="width:9px; height:9px; border-radius:50%; background:{{ item.area.color_identificador|default:'#338c33' }}; display:inline-block; flex-shrink:0;"></span>
+                            <a href="{% url 'area_detalle' item.area.pk %}" class="task-name-link">
+                                {{ item.area.nombre }}
+                            </a>
+                        </div>
+                        <div class="muted">{{ item.area.responsable_nombre }} · <span style="color:{{ item.area.color_identificador|default:'#338c33' }}; font-weight:700;">{{ item.area.codigo }}</span></div>
                     </td>
                     <td>
                         {% if item.semaforo.estado == 'VERDE' %}

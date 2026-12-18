@@ -8,6 +8,7 @@
 <header>
     <div>
         <div style="display: flex; align-items: center; gap: 10px;">
+            <span style="width:14px; height:14px; border-radius:50%; background:{{ area.color_identificador|default:'#338c33' }}; display:inline-block; flex-shrink:0;"></span>
             <h2>{{ area.nombre }}</h2>
             {% if semaforo.estado == 'VERDE' %}
                 <span class="traffic green"><i></i> Al día</span>
