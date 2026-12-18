@@ -115,6 +115,7 @@ class EjeCreateView(PermisoRequeridoMixin, CreateView):
     permiso_requerido = 'configurar_catalogos'
 
     def form_valid(self, form):
+        form.instance._current_user = self.request.user
         messages.success(self.request, f'Eje "{form.instance.nombre}" creado correctamente.')
         return super().form_valid(form)
 
@@ -128,6 +129,7 @@ class EjeUpdateView(PermisoRequeridoMixin, UpdateView):
     permiso_requerido = 'configurar_catalogos'
 
     def form_valid(self, form):
+        form.instance._current_user = self.request.user
         messages.success(self.request, f'Eje "{form.instance.nombre}" actualizado correctamente.')
         return super().form_valid(form)
 
@@ -138,6 +140,7 @@ class EjeDeleteView(PermisoRequeridoMixin, View):
 
     def post(self, request, pk):
         eje = get_object_or_404(Eje, pk=pk)
+        eje._current_user = request.user
         eje.activo = False
         eje.save()
         messages.info(request, f'El eje "{eje.nombre}" fue desactivado (soft delete).')
@@ -156,6 +159,7 @@ class ProyectoListView(PermisoRequeridoMixin, ListView):
     template_name = 'gestion/proyectos/proyectos_lista.html'
     context_object_name = 'proyectos'
     paginate_by = 15
+    permiso_requerido = 'ver_proyecto'
 
     def _usa_bandejas(self):
         return get_rol(self.request.user) in (

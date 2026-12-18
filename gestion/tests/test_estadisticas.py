@@ -67,7 +67,7 @@ class EstadisticasModuloTestCase(TestCase):
         self.assertEqual(resp_api.status_code, 200)
         data = resp_api.json()
         self.assertEqual(data['resumen']['total_tareas'], 1)
-        self.assertIn('EST_OBR', data['presupuesto_por_secretaria']['labels'])
+        self.assertIn('Nivel Secretaría', data['presupuesto_por_secretaria']['labels'])
         self.assertNotIn('EST_SAL', data['presupuesto_por_secretaria']['labels'])
 
         resp_csv = self.client.get(reverse('gestion:estadisticas_export_csv'))
@@ -141,3 +141,75 @@ class EstadisticasModuloTestCase(TestCase):
         self.assertEqual(fila_obras['compartidos_proyectos'], 1)
         self.assertEqual(fila_obras['propias_tareas'], 1)
         self.assertEqual(fila_obras['compartidas_tareas'], 1)
+
+    def test_aislamiento_estricto_direccion_y_secretaria(self):
+        dir_a1 = Direccion.objects.create(area=self.area_obras, nombre='Dirección Modernización Est')
+        dir_a2 = Direccion.objects.create(area=self.area_obras, nombre='Dirección Otra Obras Est')
+        barrio_otro = Barrio.objects.create(nombre='Barrio Ajeno Est', cantidad_viviendas=20)
+
+        self.t_obras.direccion = dir_a1
+        self.t_obras.save(update_fields=['direccion'])
+
+        t_otra_dir = Tarea.objects.create(
+            proyecto=self.proy_obras,
+            titulo='Tarea Otra Dir Obras',
+            area_principal=self.area_obras,
+            direccion=dir_a2,
+            barrio_principal=barrio_otro,
+            estado=Tarea.ESTADO_PENDIENTE,
+            monto_adjudicado=Decimal('99000.00'),
+        )
+
+        u_dir1 = User.objects.create_user(username='est.dir1', password='Password123!')
+        PerfilUsuario.objects.create(
+            user=u_dir1,
+            rol=PerfilUsuario.Rol.DIRECCION,
+            secretaria=self.area_obras,
+            direccion=dir_a1,
+        )
+
+        # 1. Dirección sin subdirecciones solo ve su propia dirección y NO ve la pestaña de Semáforo de áreas
+        self.client.login(username='est.dir1', password='Password123!')
+        resp = self.client.get(reverse('gestion:estadisticas_dashboard'))
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.context['total_tareas'], 1)
+        self.assertFalse(resp.context['mostrar_tab_semaforo'])
+        self.assertNotContains(resp, 'id="tab-areas"')
+        barrios_ids = {b['barrio'].pk for b in resp.context['matriz_barrios']}
+        self.assertEqual(barrios_ids, {self.barrio.pk})
+        self.assertNotIn(barrio_otro.pk, barrios_ids)
+
+        # Dirección CON subdirección hija sí ve la pestaña de Subdirecciones y Semáforo
+        sub_a1 = Direccion.objects.create(
+            area=self.area_obras,
+            tipo=Direccion.TipoDependencia.SUBDIRECCION,
+            padre=dir_a1,
+            nombre='Subdir Modernización Est',
+        )
+        resp_con_sub = self.client.get(reverse('gestion:estadisticas_dashboard'))
+        self.assertTrue(resp_con_sub.context['mostrar_tab_semaforo'])
+        self.assertEqual(resp_con_sub.context['titulo_tab_semaforo'], 'Subdirecciones y Semáforo')
+        self.assertEqual([s['dependencia'].pk for s in resp_con_sub.context['semaforos']], [sub_a1.pk])
+
+        # API JSON para Dirección adapta el título de presupuesto y solo incluye su monto
+        resp_api = self.client.get(reverse('gestion:estadisticas_api'))
+        self.assertEqual(resp_api.status_code, 200)
+        payload = resp_api.json()
+        self.assertEqual(payload['resumen']['total_tareas'], 1)
+        self.assertEqual(payload['presupuesto_por_secretaria']['title'], 'Presupuesto de tu Área (Propias vs. Compartidas)')
+        self.assertEqual(payload['presupuesto_por_secretaria']['labels'], ['Dirección Modernización Est'])
+
+        # 2. Secretaría ve sus Direcciones y Subdirecciones en la pestaña de Semáforo, pero nada de Salud
+        self.client.login(username='est.sec.obras', password='Password123!')
+        resp_sec = self.client.get(reverse('gestion:estadisticas_dashboard'))
+        self.assertEqual(resp_sec.status_code, 200)
+        self.assertEqual(resp_sec.context['total_tareas'], 2)
+        self.assertTrue(resp_sec.context['mostrar_tab_semaforo'])
+        self.assertEqual(resp_sec.context['titulo_tab_semaforo'], 'Direcciones y Semáforo')
+        self.assertEqual(len(resp_sec.context['semaforos']), 3)
+        self.assertEqual(len(resp_sec.context['matriz_areas']), 1)
+        self.assertEqual(resp_sec.context['matriz_areas'][0]['area'].pk, self.area_obras.pk)
+        resp_sec_api = self.client.get(reverse('gestion:estadisticas_api')).json()
+        self.assertEqual(resp_sec_api['presupuesto_por_secretaria']['title'], 'Presupuesto por Dirección / Subdirección')
+        self.assertIn('Dirección Modernización Est', resp_sec_api['presupuesto_por_secretaria']['labels'])
+        self.assertIn('Dirección Otra Obras Est', resp_sec_api['presupuesto_por_secretaria']['labels'])

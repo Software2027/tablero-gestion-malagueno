@@ -150,8 +150,10 @@
             </div>
 
             <div class="field">
-                <label for="id_fecha_limite">Fecha límite prevista</label>
+                <label for="id_fecha_limite">Fecha límite prevista <span class="req-star">*</span></label>
                 {{ form.fecha_limite }}
+                {% if form.fecha_limite.errors %}<div class="muted" style="color: var(--color-status-red);">{{ form.fecha_limite.errors }}</div>{% endif %}
+                <small class="muted" id="fechaLimiteProyectoHint"></small>
             </div>
         </div>
 
@@ -415,9 +417,25 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function actualizarResumenProyecto() {
         const info = mapa[String(proySelect.value)];
+        const fechaLimInput = document.getElementById('id_fecha_limite');
+        const fechaHint = document.getElementById('fechaLimiteProyectoHint');
         if (!info) {
             box.style.display = 'none';
+            if (fechaLimInput) fechaLimInput.removeAttribute('max');
+            if (fechaHint) fechaHint.textContent = '';
             return;
+        }
+        if (fechaLimInput) {
+            if (info.fecha_programada) {
+                fechaLimInput.setAttribute('max', info.fecha_programada);
+            } else {
+                fechaLimInput.removeAttribute('max');
+            }
+        }
+        if (fechaHint) {
+            fechaHint.textContent = info.fecha_programada_str
+                ? ('Fecha límite máxima del proyecto: ' + info.fecha_programada_str)
+                : '';
         }
         document.getElementById('proyPresNombre').textContent = info.nombre;
         document.getElementById('proyPresMca').textContent = fmtARS(info.mca);
@@ -430,6 +448,72 @@ document.addEventListener('DOMContentLoaded', function () {
 
     proySelect.addEventListener('change', actualizarResumenProyecto);
     actualizarResumenProyecto();
+
+    {% if es_rol_superior_tarea %}
+    const areaSelect = document.getElementById('id_area_principal');
+    const dirRespSelect = document.getElementById('id_direccion');
+    const mapaDirsPorArea = {{ mapa_direcciones_json|safe|default:"{}" }};
+
+    function actualizarDireccionesPorProyecto() {
+        if (!areaSelect || !dirRespSelect) return;
+        const info = mapa[String(proySelect.value)];
+        const areaId = String(areaSelect.value || '');
+        const dirActual = String(dirRespSelect.value || '');
+
+        let dirs = [];
+        if (info) {
+            if (info.direcciones_intervinientes && info.direcciones_intervinientes.length > 0) {
+                dirs = info.direcciones_intervinientes.filter(function (d) {
+                    return !areaId || String(d.area_id) === areaId;
+                });
+            } else if (areaId && mapaDirsPorArea[areaId]) {
+                dirs = mapaDirsPorArea[areaId];
+            }
+        } else if (areaId && mapaDirsPorArea[areaId]) {
+            dirs = mapaDirsPorArea[areaId];
+        }
+
+        dirRespSelect.innerHTML = '<option value="">---------</option>';
+        dirs.forEach(function (d) {
+            const opt = document.createElement('option');
+            opt.value = d.id;
+            opt.textContent = d.nombre;
+            if (String(d.id) === dirActual) opt.selected = true;
+            dirRespSelect.appendChild(opt);
+        });
+    }
+
+    function actualizarAreasPorProyecto() {
+        if (!areaSelect) return;
+        const info = mapa[String(proySelect.value)];
+        const areaActual = String(areaSelect.value || '');
+
+        if (info && info.secretarias && info.secretarias.length > 0) {
+            areaSelect.innerHTML = '<option value="">---------</option>';
+            info.secretarias.forEach(function (s) {
+                const opt = document.createElement('option');
+                opt.value = s.id;
+                opt.textContent = s.nombre;
+                if (String(s.id) === areaActual) opt.selected = true;
+                areaSelect.appendChild(opt);
+            });
+            if (!areaSelect.value && info.secretarias.length === 1) {
+                areaSelect.value = String(info.secretarias[0].id);
+            } else if (!areaSelect.value && info.secretaria_id) {
+                areaSelect.value = String(info.secretaria_id);
+            }
+        }
+        actualizarDireccionesPorProyecto();
+    }
+
+    proySelect.addEventListener('change', function () {
+        actualizarAreasPorProyecto();
+    });
+    if (areaSelect) {
+        areaSelect.addEventListener('change', actualizarDireccionesPorProyecto);
+    }
+    actualizarAreasPorProyecto();
+    {% endif %}
 });
 </script>
 {% endif %}

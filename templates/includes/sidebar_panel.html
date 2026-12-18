@@ -12,9 +12,11 @@
     </div>
 
     <nav id="nav">
+        {% if not es_publico %}
         <a href="{% url 'panel_ejecutivo' %}" class="nav-btn {% if request.resolver_match.url_name == 'panel_ejecutivo' %}active{% endif %}">
             <i class="fa-solid fa-chart-line fa-fw"></i> <span>Panel ejecutivo</span>
         </a>
+        {% endif %}
 
         {% if puede_ver_ejes %}
         <a href="{% url 'gestion:eje_list' %}" class="nav-btn {% if 'eje_' in request.resolver_match.url_name %}active{% endif %}">
@@ -22,6 +24,7 @@
         </a>
         {% endif %}
 
+        {% if not es_publico %}
         <a href="{% url 'gestion:proyecto_list' %}" class="nav-btn {% if 'proyecto_' in request.resolver_match.url_name or 'ampliacion_' in request.resolver_match.url_name %}active{% endif %}">
             <i class="fa-solid fa-diagram-project fa-fw"></i> <span>Proyectos</span>
         </a>
@@ -29,6 +32,7 @@
         <a href="{% url 'tareas_lista' %}" class="nav-btn {% if 'tarea' in request.resolver_match.url_name %}active{% endif %}">
             <i class="fa-solid fa-list-check fa-fw"></i> <span>Tareas de gestión</span>
         </a>
+        {% endif %}
 
         {% if puede_ver_agenda %}
         <a href="{% url 'gestion:agenda_calendar' %}" class="nav-btn {% if 'agenda' in request.resolver_match.url_name or 'evento_' in request.resolver_match.url_name %}active{% endif %}">

@@ -75,7 +75,7 @@ class MatrizPermisosTestCase(TestCase):
             (self.u_dev, 'acceder_admin_django', None, True),
             (self.u_int, 'acceder_admin_django', None, False),
 
-            (self.u_pub, 'ver_proyecto', self.proy_fin, True),
+            (self.u_pub, 'ver_proyecto', self.proy_fin, False),
             (self.u_pub, 'ver_proyecto', self.proy_a, False),
             (self.u_dir, 'actualizar_seguimiento_tarea', self.tarea_a, True),
             (self.u_pub, 'actualizar_seguimiento_tarea', self.tarea_a, False),
@@ -588,12 +588,14 @@ class MatrizPermisosTestCase(TestCase):
         self.assertNotContains(resp_sec, 'id="panelFiltroSecretaria"')
         self.assertContains(resp_sec, 'Solo Mi Bandeja / Propios')
 
-        # 3. PUBLICO: solo columna Finalizado (sin columnas operativas)
+        # 3. PUBLICO: solo accede a Estadísticas (Panel redirige a Estadísticas y módulos operativos devuelven 403)
         self.client.force_login(self.u_pub)
         resp_pub = self.client.get(reverse('panel_ejecutivo'))
-        self.assertEqual(resp_pub.status_code, 200)
-        self.assertContains(resp_pub, 'Finalizado')
-        self.assertNotContains(resp_pub, 'Para Validar')
+        self.assertRedirects(resp_pub, reverse('gestion:estadisticas_dashboard'))
+        self.assertEqual(self.client.get(reverse('gestion:proyecto_list')).status_code, 403)
+        self.assertEqual(self.client.get(reverse('tareas_lista')).status_code, 403)
+        self.assertEqual(self.client.get(reverse('notificaciones_lista')).status_code, 403)
+        self.assertEqual(self.client.get(reverse('gestion:estadisticas_dashboard')).status_code, 200)
 
     def test_flujo_notificaciones_autolectura_y_respuestas(self):
         """Valida notificación de 'requiere_respuesta', auto-lectura al abrir destino y filtros del centro."""
@@ -692,3 +694,105 @@ class MatrizPermisosTestCase(TestCase):
         resp_int_fil = self.client.get(reverse('notificaciones_lista') + f'?secretaria={self.area_a.pk}&proyecto={proy_plan.pk}')
         self.assertContains(resp_int_fil, 'Validar Proyecto A')
         self.assertNotContains(resp_int_fil, 'Validar Proyecto B')
+
+    def test_tarea_form_acotado_a_proyecto_para_roles_superiores(self):
+        from gestion.forms import TareaForm
+
+        dir_a2 = Direccion.objects.create(area=self.area_a, nombre='Dirección A2 No Vinculada')
+        dir_b1 = Direccion.objects.create(area=self.area_b, nombre='Dirección B1 Vinculada')
+
+        # 1. Proyecto con direcciones intervinientes explícitas (dir_a y dir_b1)
+        proy_con_interv = Proyecto.objects.create(
+            eje=self.eje,
+            nombre='Proyecto Con Intervinientes',
+            secretaria_responsable=self.area_a,
+        )
+        proy_con_interv.direcciones_intervinientes.add(self.dir_a, dir_b1)
+
+        form_ase = TareaForm(usuario=self.u_ase, initial={'proyecto': proy_con_interv.pk})
+        areas_ids = set(form_ase.fields['area_principal'].queryset.values_list('pk', flat=True))
+        dirs_ids = set(form_ase.fields['direccion'].queryset.values_list('pk', flat=True))
+        self.assertEqual(areas_ids, {self.area_a.pk, self.area_b.pk})
+        self.assertEqual(dirs_ids, {self.dir_a.pk, dir_b1.pk})
+        self.assertNotIn(dir_a2.pk, dirs_ids)
+
+        # 2. Respaldo: Proyecto SIN direcciones intervinientes cargadas -> usa direcciones de Secretaria Responsable
+        proy_sin_interv = Proyecto.objects.create(
+            eje=self.eje,
+            nombre='Proyecto Sin Intervinientes',
+            secretaria_responsable=self.area_a,
+        )
+        form_respaldo = TareaForm(usuario=self.u_ase, initial={'proyecto': proy_sin_interv.pk})
+        self.assertEqual(
+            set(form_respaldo.fields['area_principal'].queryset.values_list('pk', flat=True)),
+            {self.area_a.pk},
+        )
+        dirs_respaldo = set(form_respaldo.fields['direccion'].queryset.values_list('pk', flat=True))
+        self.assertIn(self.dir_a.pk, dirs_respaldo)
+        self.assertIn(dir_a2.pk, dirs_respaldo)
+        self.assertNotIn(dir_b1.pk, dirs_respaldo)
+
+    def test_tarea_form_fecha_limite_obligatoria_y_no_supera_proyecto(self):
+        from gestion.forms import TareaForm
+
+        hoy = date.today()
+        proy = Proyecto.objects.create(
+            eje=self.eje,
+            nombre='Proyecto Tope Fecha',
+            secretaria_responsable=self.area_a,
+            fecha_programada=hoy + timedelta(days=10),
+        )
+
+        # 1. Sin fecha_limite -> inválido
+        form_sin_fecha = TareaForm(usuario=self.u_ase, data={
+            'proyecto': proy.pk,
+            'titulo': 'Tarea sin fecha',
+            'area_principal': self.area_a.pk,
+            'estado': Tarea.ESTADO_PENDIENTE,
+            'prioridad': 'MEDIA',
+            'modalidad_beneficiarios': Tarea.MODALIDAD_VIVIENDAS,
+            'viviendas_directas': 10,
+        })
+        self.assertFalse(form_sin_fecha.is_valid())
+        self.assertIn('fecha_limite', form_sin_fecha.errors)
+
+        # 2. fecha_limite posterior a fecha_programada del proyecto -> inválido
+        form_pasada = TareaForm(usuario=self.u_ase, data={
+            'proyecto': proy.pk,
+            'titulo': 'Tarea fecha pasada',
+            'area_principal': self.area_a.pk,
+            'estado': Tarea.ESTADO_PENDIENTE,
+            'prioridad': 'MEDIA',
+            'modalidad_beneficiarios': Tarea.MODALIDAD_VIVIENDAS,
+            'viviendas_directas': 10,
+            'fecha_limite': (hoy + timedelta(days=15)).isoformat(),
+        })
+        self.assertFalse(form_pasada.is_valid())
+        self.assertIn('fecha_limite', form_pasada.errors)
+
+        # 3. fecha_limite <= fecha_programada del proyecto -> válido
+        form_ok = TareaForm(usuario=self.u_ase, data={
+            'proyecto': proy.pk,
+            'titulo': 'Tarea fecha ok',
+            'area_principal': self.area_a.pk,
+            'estado': Tarea.ESTADO_PENDIENTE,
+            'prioridad': 'MEDIA',
+            'modalidad_beneficiarios': Tarea.MODALIDAD_VIVIENDAS,
+            'viviendas_directas': 10,
+            'fecha_limite': (hoy + timedelta(days=10)).isoformat(),
+        })
+        self.assertTrue(form_ok.is_valid(), form_ok.errors)
+
+    def test_expiracion_sesion_por_inactividad(self):
+        import time
+
+        self.client.force_login(self.u_ase)
+        # Simular última actividad hace 31 minutos (> 1800s)
+        session = self.client.session
+        session['_last_activity_ts'] = int(time.time()) - 1860
+        session.save()
+
+        resp = self.client.get(reverse('panel_ejecutivo'), follow=True)
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(resp.context['user'].is_authenticated)
+        self.assertContains(resp, '30 minutos de inactividad')

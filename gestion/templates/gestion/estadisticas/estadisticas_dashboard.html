@@ -5,14 +5,17 @@
 {% block title %}Estadísticas y Reportes de Gestión{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/pages/estadisticas.css' %}?v=1.1">
+<link rel="stylesheet" href="{% static 'css/pages/estadisticas.css' %}?v=1.2">
 {% endblock %}
 
 {% block content %}
 <header>
     <div>
         <h2>Estadísticas, Áreas y Reportes Consolidados</h2>
-        <p>Análisis interactivo, semáforo por secretaría, matrices comparativas y exportaciones</p>
+        <p>Análisis interactivo, semáforo de gestión, matrices comparativas y exportaciones</p>
+        <div style="margin-top: 8px; display: inline-flex; align-items: center; gap: 6px; background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.25); padding: 3px 11px; border-radius: 999px; font-size: 12px; font-weight: 700; color: #dcfce7;">
+            <i class="fa-solid fa-shield-halved fa-fw"></i> {{ alcance_banner }}
+        </div>
     </div>
     <div class="actions" style="flex-wrap: wrap;">
         <a href="{% url 'gestion:estadisticas_export_csv' %}{% if query_string %}?{{ query_string }}{% endif %}" class="btn alt">
@@ -75,6 +78,7 @@
             </select>
         </div>
 
+        {% if es_rol_global_stats %}
         <div class="field" style="margin: 0;">
             <label>Secretaría</label>
             <select name="secretaria" class="form-select">
@@ -84,6 +88,7 @@
                 {% endfor %}
             </select>
         </div>
+        {% endif %}
 
         <div class="field" style="margin: 0;">
             <label>Alcance</label>
@@ -94,6 +99,7 @@
             </select>
         </div>
 
+        {% if direcciones %}
         <div class="field" style="margin: 0;">
             <label>Dirección</label>
             <select name="direccion" class="form-select">
@@ -103,6 +109,7 @@
                 {% endfor %}
             </select>
         </div>
+        {% endif %}
 
         <div class="field" style="margin: 0;">
             <label>Estado</label>
@@ -157,6 +164,7 @@
         <strong class="card-value" style="font-size: 20px; color: #92400e;">${{ finanzas_resumen.devengado_pendiente_pago|floatformat:2 }}</strong>
         <small class="muted">En trámite de cancelación</small>
     </div>
+    {% if mostrar_tab_semaforo %}
     <div class="card card-orange">
         <span class="card-label">Semáforo (Rojo / Amar. / Verde)</span>
         <strong class="card-value" style="font-size: 20px;">
@@ -164,8 +172,9 @@
             <span style="color: #d97706;">{{ conteo_semaforo.AMARILLO }}</span> /
             <span style="color: #338c33;">{{ conteo_semaforo.VERDE }}</span>
         </strong>
-        <small class="muted">Estado de secretarías activas</small>
+        <small class="muted">Estado de áreas en tu alcance</small>
     </div>
+    {% endif %}
 </div>
 
 <!-- PESTAÑAS UNIFICADAS -->
@@ -176,9 +185,11 @@
     <button type="button" class="stats-tab-btn" data-tab="tab-tablas">
         <i class="fa-solid fa-table fa-fw"></i> Tablas Comparativas y Reportes
     </button>
+    {% if mostrar_tab_semaforo %}
     <button type="button" class="stats-tab-btn" data-tab="tab-areas">
-        <i class="fa-solid fa-building-columns fa-fw"></i> Secretarías y Semáforo ({{ semaforos|length }})
+        <i class="fa-solid fa-building-columns fa-fw"></i> {{ titulo_tab_semaforo }} ({{ semaforos|length }})
     </button>
+    {% endif %}
 </div>
 
 <!-- PESTAÑA 1: GRÁFICOS -->
@@ -187,31 +198,37 @@
         <div class="stats-charts-grid">
             <div class="stats-chart-card">
                 <h3><i class="fa-solid fa-compass fa-fw" style="color: var(--color-primary);"></i> Avance por Eje (Estados de Tarea)</h3>
+                <p class="muted" style="font-size: 11.5px; margin: 2px 0 10px;">Cantidad de tareas distribuidas por estado en cada Eje Estratégico.</p>
                 <div class="stats-chart-wrap"><canvas id="chartAvanceEje"></canvas></div>
             </div>
 
             <div class="stats-chart-card">
                 <h3><i class="fa-solid fa-diagram-project fa-fw" style="color: var(--blue);"></i> Avance Ponderado por Proyecto (%)</h3>
+                <p class="muted" style="font-size: 11.5px; margin: 2px 0 10px;">Verde &ge; 80% · Azul 40–79% · Ámbar &lt; 40%.</p>
                 <div class="stats-chart-wrap"><canvas id="chartAvanceProyecto"></canvas></div>
             </div>
 
             <div class="stats-chart-card">
                 <h3><i class="fa-solid fa-chart-line fa-fw" style="color: var(--color-primary);"></i> Evolución Temporal (Finalizadas vs Programadas)</h3>
+                <p class="muted" style="font-size: 11.5px; margin: 2px 0 10px;">Comparativa mensual entre vencimientos programados y cierres reales.</p>
                 <div class="stats-chart-wrap"><canvas id="chartEvolucionTemporal"></canvas></div>
             </div>
 
             <div class="stats-chart-card">
-                <h3><i class="fa-solid fa-coins fa-fw" style="color: #d97706;"></i> Presupuesto por Secretaría (MCA / Devengado / Pagado)</h3>
+                <h3 id="tituloPresupuestoChart"><i class="fa-solid fa-coins fa-fw" style="color: #d97706;"></i> {{ titulo_presupuesto_chart }}</h3>
+                <p class="muted" style="font-size: 11.5px; margin: 2px 0 10px;">Comparación entre MCA asignado, monto devengado y pagado efectivo.</p>
                 <div class="stats-chart-wrap"><canvas id="chartPresupuestoSecretaria"></canvas></div>
             </div>
 
             <div class="stats-chart-card">
                 <h3><i class="fa-solid fa-clock fa-fw" style="color: #dc2626;"></i> Cumplimiento de Plazos</h3>
+                <p class="muted" style="font-size: 11.5px; margin: 2px 0 10px;">Proporción de tareas en plazo, próximas a vencer (7 días) y vencidas.</p>
                 <div class="stats-chart-wrap"><canvas id="chartCumplimientoPlazos"></canvas></div>
             </div>
 
             <div class="stats-chart-card">
                 <h3><i class="fa-solid fa-map-location-dot fa-fw" style="color: var(--blue);"></i> Inversión por Barrio (MCA $)</h3>
+                <p class="muted" style="font-size: 11.5px; margin: 2px 0 10px;">Top barrios con mayor inversión acumulada en tu alcance.</p>
                 <div class="stats-chart-wrap"><canvas id="chartPorBarrio"></canvas></div>
             </div>
         </div>
@@ -281,9 +298,9 @@
                         <td>
                             <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                                 <span style="width:10px; height:10px; border-radius:50%; background:{{ item.area.color_identificador|default:'#338c33' }}; display:inline-block; flex-shrink:0;"></span>
-                                <a href="{% url 'area_detalle' item.area.pk %}" class="task-name-link">{{ item.area.nombre }}</a>
+                                <a href="{% url 'area_detalle' item.area.pk %}" class="task-name-link">{% if item.dependencia %}{{ item.dependencia.nombre }}{% else %}{{ item.area.nombre }}{% endif %}</a>
                             </div>
-                            <div class="muted">{{ item.area.responsable_nombre }} · <span style="color:{{ item.area.color_identificador|default:'#338c33' }}; font-weight:700;">{{ item.area.codigo }}</span></div>
+                            <div class="muted">{% if item.dependencia %}{{ item.area.nombre }}{% else %}{{ item.area.responsable_nombre }}{% endif %} · <span style="color:{{ item.area.color_identificador|default:'#338c33' }}; font-weight:700;">{{ item.area.codigo }}</span></div>
                         </td>
                         <td style="font-size: 12px; white-space: nowrap;">
                             <div><b>Propias:</b> {{ item.propias_proyectos }} proy. · {{ item.propias_tareas }} tar.</div>
@@ -391,16 +408,17 @@
     </div>
 </div>
 
-<!-- PESTAÑA 3: SECRETARÍAS Y SEMÁFORO (EX-ÁREAS MUNICIPALES) -->
+<!-- PESTAÑA 3: SECRETARÍAS / DIRECCIONES / SUBDIRECCIONES Y SEMÁFORO -->
+{% if mostrar_tab_semaforo %}
 <div id="tab-areas" class="stats-tab-pane">
     <div class="panel">
-        <h3><i class="fa-solid fa-traffic-light fa-fw"></i> Semáforo y Directorio de Secretarías</h3>
-        <p class="muted" style="margin-bottom: 14px;">Hacé clic en una secretaría para ver su ficha técnica, direcciones, subdirecciones y tareas asignadas.</p>
+        <h3><i class="fa-solid fa-traffic-light fa-fw"></i> {{ titulo_tab_semaforo }}</h3>
+        <p class="muted" style="margin-bottom: 14px;">Hacé clic en un área para ver su ficha técnica y detalle de tareas asignadas.</p>
         <div class="semaforo-grid">
             {% for s in semaforos %}
-            <a href="{% url 'area_detalle' s.area.pk %}" class="semaforo-item" style="border-left: 4px solid {{ s.info.color_hex }}; background: {{ s.info.color_bg }};">
+            <a href="{% url 'area_detalle' s.area.pk %}{% if s.dependencia %}?direccion={{ s.dependencia.pk }}{% endif %}" class="semaforo-item" style="border-left: 4px solid {{ s.info.color_hex }}; background: {{ s.info.color_bg }};">
                 <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
-                    <b style="font-size: 13px; color: #102b4f;">{{ s.area.nombre }}</b>
+                    <b style="font-size: 13px; color: #102b4f;">{% if s.dependencia %}{{ s.dependencia.nombre }}{% else %}{{ s.area.nombre }}{% endif %}</b>
                     <span style="font-size: 10.5px; font-weight: 800; color: {{ s.area.color_identificador|default:'#338c33' }}; background:#fff; padding:1px 7px; border-radius:999px; border:1px solid {{ s.area.color_identificador|default:'#338c33' }};">{{ s.area.codigo }}</span>
                 </div>
                 <span style="font-size: 12px; font-weight: 800; color: {{ s.info.color_hex }};">
@@ -414,11 +432,12 @@
         </div>
     </div>
 </div>
+{% endif %}
 {% endblock %}
 
 {% block extra_js %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
-<script src="{% static 'js/gestion/estadisticas_charts.js' %}?v=1.0"></script>
+<script src="{% static 'js/gestion/estadisticas_charts.js' %}?v=2.1"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
     const btns = document.querySelectorAll('.stats-tab-btn');

@@ -250,6 +250,7 @@ class ReglasNegocioTestCase(TestCase):
             'area_principal': self.area_obras.pk,
             'estado': Tarea.ESTADO_PENDIENTE,
             'prioridad': Tarea.PRIORIDAD_ALTA,
+            'fecha_limite': (date.today() + timedelta(days=15)).isoformat(),
             'monto_adjudicado': '10000000.00',
             'barrio_principal': self.barrio.pk,
             'modalidad_beneficiarios': Tarea.MODALIDAD_VIVIENDAS,

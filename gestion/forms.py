@@ -119,7 +119,7 @@ class TareaForm(forms.ModelForm):
         campos_opcionales = [
             'presupuesto_oficial', 'monto_adjudicado', 'redeterminaciones',
             'ampliaciones', 'monto_devengado', 'monto_pagado', 'pagos_en_tramite',
-            'porcentaje_general', 'porcentaje_fisico', 'fecha_limite',
+            'porcentaje_general', 'porcentaje_fisico',
             'descripcion', 'direccion', 'responsable_operativo', 'tipo_intervencion',
             'viviendas_directas', 'viviendas_indirectas', 'personas_directas',
             'personas_indirectas', 'cantidad_beneficiarios_input',
@@ -129,6 +129,9 @@ class TareaForm(forms.ModelForm):
             if f in self.fields:
                 self.fields[f].required = False
 
+        if 'fecha_limite' in self.fields:
+            self.fields['fecha_limite'].required = True
+
         # Configurar Área Principal y Direcciones disponibles por defecto
         self.fields['area_principal'].queryset = Area.objects.filter(activo=True)
         self.fields['direccion'].queryset = Direccion.objects.filter(activo=True).select_related('area')
@@ -136,6 +139,52 @@ class TareaForm(forms.ModelForm):
         # Si es una tarea nueva y el usuario tiene área asociada, preseleccionarla
         if not self.instance.pk and area_usuario:
             self.fields['area_principal'].initial = area_usuario
+
+        # Para roles superiores (DEV / INTENDENCIA / ASESORIA), acotar Secretaría y Dirección al Proyecto seleccionado
+        if not es_operativo:
+            proyecto_obj = None
+            proy_val = None
+            if self.is_bound:
+                proy_val = self.data.get(self.add_prefix('proyecto')) or self.data.get('proyecto')
+            elif self.initial.get('proyecto'):
+                proy_val = self.initial.get('proyecto')
+            elif self.instance and self.instance.pk and self.instance.proyecto_id:
+                proyecto_obj = self.instance.proyecto
+
+            if proyecto_obj is None and proy_val:
+                if isinstance(proy_val, Proyecto):
+                    proyecto_obj = proy_val
+                else:
+                    try:
+                        proyecto_obj = Proyecto.objects.select_related('secretaria_responsable').prefetch_related(
+                            'direcciones_intervinientes'
+                        ).get(pk=int(proy_val))
+                    except (Proyecto.DoesNotExist, ValueError, TypeError):
+                        proyecto_obj = None
+
+            if proyecto_obj is not None:
+                dirs_interv = list(proyecto_obj.direcciones_intervinientes.filter(activo=True))
+                sec_ids = {proyecto_obj.secretaria_responsable_id} | {d.area_id for d in dirs_interv}
+                if self.instance and self.instance.pk and self.instance.area_principal_id:
+                    sec_ids.add(self.instance.area_principal_id)
+                self.fields['area_principal'].queryset = Area.objects.filter(
+                    pk__in=sec_ids, activo=True
+                ).order_by('nombre')
+                if not self.instance.pk and len(sec_ids) == 1:
+                    self.fields['area_principal'].initial = proyecto_obj.secretaria_responsable_id
+
+                if dirs_interv:
+                    dir_ids = {d.pk for d in dirs_interv}
+                    if self.instance and self.instance.pk and self.instance.direccion_id:
+                        dir_ids.add(self.instance.direccion_id)
+                    self.fields['direccion'].queryset = Direccion.objects.filter(
+                        pk__in=dir_ids, activo=True
+                    ).select_related('area').order_by('area__nombre', 'orden', 'nombre')
+                else:
+                    # Respaldo: si el proyecto no tiene intervinientes cargadas, usar las de su Secretaría Responsable
+                    self.fields['direccion'].queryset = Direccion.objects.filter(
+                        area_id=proyecto_obj.secretaria_responsable_id, activo=True
+                    ).select_related('area').order_by('orden', 'nombre')
 
         # Regla de Seguridad para Secretarías y Direcciones:
         if es_operativo:
@@ -228,6 +277,13 @@ class TareaForm(forms.ModelForm):
         es_operativo = rol in (PerfilUsuario.Rol.SECRETARIA, PerfilUsuario.Rol.DIRECCION, PerfilUsuario.Rol.SUBDIRECCION)
 
         proyecto_sel = cleaned_data.get('proyecto') or (self.instance.proyecto if self.instance.pk and self.instance.proyecto_id else None)
+        fecha_limite = cleaned_data.get('fecha_limite')
+        if proyecto_sel and proyecto_sel.fecha_programada and fecha_limite:
+            if fecha_limite > proyecto_sel.fecha_programada:
+                self.add_error(
+                    'fecha_limite',
+                    f"La fecha límite prevista ({fecha_limite.strftime('%d/%m/%Y')}) no puede superar la fecha programada del proyecto ({proyecto_sel.fecha_programada.strftime('%d/%m/%Y')})."
+                )
         es_prioritaria = (
             (self.instance.pk and self.instance.prioritario_intendencia)
             or cleaned_data.get('prioritario_intendencia')

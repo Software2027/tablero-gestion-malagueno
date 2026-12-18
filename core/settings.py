@@ -37,6 +37,7 @@ MIDDLEWARE = [
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
+    'gestion.middleware.InactividadSessionMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
@@ -136,6 +137,12 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'panel_ejecutivo'
 LOGOUT_REDIRECT_URL = 'login'
+
+# Expiración de sesión por inactividad (30 minutos)
+SESSION_INACTIVITY_TIMEOUT = 1800
+SESSION_COOKIE_AGE = 1800
+SESSION_SAVE_EVERY_REQUEST = True
+SESSION_EXPIRE_AT_BROWSER_CLOSE = True
 
 # TTL de caché en segundos para API de Estadísticas
 ESTADISTICAS_CACHE_TTL = 60

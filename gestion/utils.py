@@ -42,20 +42,22 @@ COLOR_SEMAFORO_BG = {
 }
 
 
-def calcular_semaforo_area(area: Area) -> Dict[str, Any]:
+def calcular_semaforo_area(area: Optional[Area] = None, tareas_qs=None) -> Dict[str, Any]:
     """
-    Evalúa la salud operativa de una Secretaría según las tareas asignadas.
+    Evalúa la salud operativa de una Secretaría o de un QuerySet de tareas filtrado.
     Reglas:
     - Rojo: Tiene al menos una tarea vencida (fecha_limite < hoy y estado != FINALIZADA).
     - Amarillo: Sin vencidas, pero con tareas BLOQUEADA o que vencen en <= 7 días.
     - Verde: Tareas activas en curso normal o finalizadas sin alertas.
-    - Gris: 0 tareas registradas en el área.
+    - Gris: 0 tareas registradas.
     """
     hoy = date.today()
     limite_alerta = hoy + timedelta(days=7)
 
-    # Tareas propias no archivadas
-    tareas = Tarea.objects.filter(area_principal=area, archivado=False)
+    if tareas_qs is not None:
+        tareas = tareas_qs.filter(archivado=False)
+    else:
+        tareas = Tarea.objects.filter(area_principal=area, archivado=False)
     total_tareas = tareas.count()
 
     if total_tareas == 0:
@@ -225,17 +227,18 @@ def obtener_kpis_dashboard(usuario=None) -> Dict[str, Any]:
 # ==============================================================================
 # 4. IMPACTO TERRITORIAL POR BARRIO
 # ==============================================================================
-def consolidar_impacto_barrial() -> List[Dict[str, Any]]:
+def consolidar_impacto_barrial(tareas_qs=None) -> List[Dict[str, Any]]:
     """
-    Agrupa la inversión y beneficiarios por barrio principal.
+    Agrupa la inversión y beneficiarios por barrio principal sobre `tareas_qs` (o todo el municipio si es None).
     Cumple con la regla de negocio: el Barrio Principal absorbe el 100% de la inversión
     para evitar duplicaciones presupuestarias.
     """
     barrios = Barrio.objects.all()
+    base_qs = (tareas_qs if tareas_qs is not None else Tarea.objects.all()).filter(archivado=False)
     resultado = []
 
     for b in barrios:
-        tareas_principales = Tarea.objects.filter(barrio_principal=b, archivado=False)
+        tareas_principales = base_qs.filter(barrio_principal=b)
         inversion = Decimal('0.00')
         beneficiarios_totales = 0
 
@@ -244,7 +247,7 @@ def consolidar_impacto_barrial() -> List[Dict[str, Any]]:
             beneficiarios_totales += t.beneficiarios_calculados
 
         # Tareas adicionales donde el barrio interviene pero sin sumar monto
-        tareas_adicionales_count = Tarea.objects.filter(barrios_adicionales=b, archivado=False).count()
+        tareas_adicionales_count = base_qs.filter(barrios_adicionales=b).count()
 
         resultado.append({
             'barrio': b,
@@ -603,14 +606,14 @@ def puede(user, accion: str, objeto=None) -> bool:
     if accion == 'ver_proyecto':
         if rol in ROLES_SUPERIORES:
             return True
+        if rol == PerfilUsuario.Rol.PUBLICO:
+            return False
         if objeto is None:
             return True
         if rol == PerfilUsuario.Rol.SECRETARIA:
             return queryset_proyectos_visibles(user).filter(pk=objeto.pk).exists()
         if rol in (PerfilUsuario.Rol.DIRECCION, PerfilUsuario.Rol.SUBDIRECCION):
             return queryset_proyectos_visibles(user).filter(pk=objeto.pk).exists()
-        if rol == PerfilUsuario.Rol.PUBLICO:
-            return objeto.estado == Proyecto.Estado.FINALIZADO
         return False
 
     if accion == 'editar_proyecto':
@@ -684,6 +687,8 @@ def puede(user, accion: str, objeto=None) -> bool:
     if accion == 'ver_tarea':
         if rol in ROLES_SUPERIORES:
             return True
+        if rol == PerfilUsuario.Rol.PUBLICO:
+            return False
         if objeto is None:
             return True
         return queryset_tareas_visibles(user).filter(pk=objeto.pk).exists()

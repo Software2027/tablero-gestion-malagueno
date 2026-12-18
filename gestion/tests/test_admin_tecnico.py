@@ -262,3 +262,11 @@ class AdminTecnicoTests(TestCase):
         resp_aud = self.client.get(reverse('admin_tecnico_auditoria'), {'entidad': 'eje'})
         self.assertEqual(resp_aud.status_code, 200)
         self.assertContains(resp_aud, f'#{eje.pk}')
+
+        # Los movimientos de DEV (usuarios, áreas, direcciones, barrios) quedan registrados con usuario=DEV
+        self.assertTrue(AuditLog.objects.filter(usuario=self.dev_user, entidad='area', entidad_id=sec_amb.pk).exists())
+        self.assertTrue(AuditLog.objects.filter(usuario=self.dev_user, entidad='direccion', entidad_id=dir_parques.pk).exists())
+        self.assertTrue(AuditLog.objects.filter(usuario=self.dev_user, entidad='barrio', entidad_id=barrio.pk).exists())
+        resp_aud_dev = self.client.get(reverse('admin_tecnico_auditoria'), {'usuario': self.dev_user.pk})
+        self.assertEqual(resp_aud_dev.status_code, 200)
+        self.assertContains(resp_aud_dev, 'DEV · Superusuario')

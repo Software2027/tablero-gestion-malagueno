@@ -29,6 +29,20 @@ from .forms_admin import (
 from .utils import es_dev, denegar_permiso
 
 
+def _registrar_auditoria_admin(usuario, entidad, entidad_id, accion, campo, anterior=None, nuevo=None):
+    """Registra en AuditLog los movimientos realizados desde Administración Técnica por DEV."""
+    AuditLog.objects.create(
+        entidad=entidad,
+        entidad_id=entidad_id,
+        tarea=None,
+        usuario=usuario,
+        accion=accion,
+        campo_modificado=campo,
+        valor_anterior=anterior,
+        valor_nuevo=nuevo,
+    )
+
+
 class SoloDevMixin(LoginRequiredMixin):
     """Restringe el acceso exclusivamente al superusuario técnico (DEV)."""
     def dispatch(self, request, *args, **kwargs):
@@ -118,6 +132,10 @@ class AdminUsuarioCreateView(SoloDevMixin, View):
         form = UsuarioOperativoCreateForm(request.POST)
         if form.is_valid():
             u = form.save()
+            _registrar_auditoria_admin(
+                request.user, 'usuario', u.pk, AuditLog.ACCION_CREACION,
+                'username', None, f"@{u.username} ({u.perfil.get_rol_display()})"
+            )
             messages.success(request, f'Usuario operativo "{u.username}" creado correctamente.')
             return redirect('admin_tecnico_usuarios')
         return render(request, 'gestion/admin_tecnico/usuario_form.html', {
@@ -146,6 +164,10 @@ class AdminUsuarioUpdateView(SoloDevMixin, View):
         form = UsuarioOperativoUpdateForm(request.POST, user_instance=usuario_obj)
         if form.is_valid():
             u = form.save()
+            _registrar_auditoria_admin(
+                request.user, 'usuario', u.pk, AuditLog.ACCION_MODIFICACION,
+                'perfil', None, f"@{u.username} ({u.perfil.get_rol_display()})"
+            )
             messages.success(request, f'Usuario "{u.username}" actualizado correctamente.')
             return redirect('admin_tecnico_usuarios')
         return render(request, 'gestion/admin_tecnico/usuario_form.html', {
@@ -174,6 +196,10 @@ class AdminUsuarioPasswordView(SoloDevMixin, View):
         if form.is_valid():
             usuario_obj.set_password(form.cleaned_data['nueva_password'])
             usuario_obj.save(update_fields=['password'])
+            _registrar_auditoria_admin(
+                request.user, 'usuario', usuario_obj.pk, AuditLog.ACCION_MODIFICACION,
+                'password', None, f"Clave restablecida para @{usuario_obj.username}"
+            )
             messages.success(request, f'Contraseña actualizada para "{usuario_obj.username}".')
             return redirect('admin_tecnico_usuarios')
         return render(request, 'gestion/admin_tecnico/usuario_password.html', {
@@ -195,6 +221,10 @@ class AdminUsuarioToggleActivoView(SoloDevMixin, View):
             usuario_obj.perfil.activo = nuevo_estado
             usuario_obj.perfil.save(update_fields=['activo'])
         estado_txt = 'reactivado' if nuevo_estado else 'desactivado'
+        _registrar_auditoria_admin(
+            request.user, 'usuario', usuario_obj.pk, AuditLog.ACCION_MODIFICACION,
+            'activo', 'Inactivo' if nuevo_estado else 'Activo', 'Activo' if nuevo_estado else 'Inactivo'
+        )
         messages.info(request, f'Usuario "{usuario_obj.username}" {estado_txt}.')
         return redirect('admin_tecnico_usuarios')
 
@@ -233,6 +263,10 @@ class AdminAreaCreateView(SoloDevMixin, View):
         form = AreaAdminForm(request.POST)
         if form.is_valid():
             sec = form.save()
+            _registrar_auditoria_admin(
+                request.user, 'area', sec.pk, AuditLog.ACCION_CREACION,
+                'nombre', None, f"{sec.nombre} ({sec.codigo})"
+            )
             messages.success(request, f'Secretaría "{sec.nombre}" creada correctamente.')
             return redirect('admin_tecnico_organigrama')
         return render(request, 'gestion/admin_tecnico/area_form.html', {
@@ -252,6 +286,10 @@ class AdminAreaUpdateView(SoloDevMixin, View):
         form = AreaAdminForm(request.POST, instance=sec)
         if form.is_valid():
             form.save()
+            _registrar_auditoria_admin(
+                request.user, 'area', sec.pk, AuditLog.ACCION_MODIFICACION,
+                'nombre', None, f"{sec.nombre} ({sec.codigo}) · {sec.color_identificador}"
+            )
             messages.success(request, f'Secretaría "{sec.nombre}" actualizada.')
             return redirect('admin_tecnico_organigrama')
         return render(request, 'gestion/admin_tecnico/area_form.html', {
@@ -264,6 +302,10 @@ class AdminAreaToggleActivoView(SoloDevMixin, View):
         sec = get_object_or_404(Area, pk=pk)
         sec.activo = not sec.activo
         sec.save(update_fields=['activo'])
+        _registrar_auditoria_admin(
+            request.user, 'area', sec.pk, AuditLog.ACCION_MODIFICACION,
+            'activo', 'Inactiva' if sec.activo else 'Activa', 'Activa' if sec.activo else 'Inactiva'
+        )
         messages.info(request, f'Secretaría "{sec.nombre}" {"activada" if sec.activo else "desactivada"}.')
         return redirect('admin_tecnico_organigrama')
 
@@ -282,6 +324,10 @@ class AdminDireccionCreateView(SoloDevMixin, View):
         form = DireccionAdminForm(request.POST)
         if form.is_valid():
             dep = form.save()
+            _registrar_auditoria_admin(
+                request.user, 'direccion', dep.pk, AuditLog.ACCION_CREACION,
+                'nombre', None, f"{dep.nombre} ({dep.area.codigo})"
+            )
             messages.success(request, f'Dependencia "{dep.nombre}" creada correctamente.')
             return redirect('admin_tecnico_organigrama')
         return render(request, 'gestion/admin_tecnico/direccion_form.html', {
@@ -301,6 +347,10 @@ class AdminDireccionUpdateView(SoloDevMixin, View):
         form = DireccionAdminForm(request.POST, instance=dep)
         if form.is_valid():
             form.save()
+            _registrar_auditoria_admin(
+                request.user, 'direccion', dep.pk, AuditLog.ACCION_MODIFICACION,
+                'nombre', None, f"{dep.nombre} ({dep.area.codigo})"
+            )
             messages.success(request, f'Dependencia "{dep.nombre}" actualizada.')
             return redirect('admin_tecnico_organigrama')
         return render(request, 'gestion/admin_tecnico/direccion_form.html', {
@@ -313,6 +363,10 @@ class AdminDireccionToggleActivoView(SoloDevMixin, View):
         dep = get_object_or_404(Direccion, pk=pk)
         dep.activo = not dep.activo
         dep.save(update_fields=['activo'])
+        _registrar_auditoria_admin(
+            request.user, 'direccion', dep.pk, AuditLog.ACCION_MODIFICACION,
+            'activo', 'Inactiva' if dep.activo else 'Activa', 'Activa' if dep.activo else 'Inactiva'
+        )
         messages.info(request, f'Dependencia "{dep.nombre}" {"activada" if dep.activo else "desactivada"}.')
         return redirect('admin_tecnico_organigrama')
 
@@ -354,6 +408,10 @@ class AdminBarrioCreateView(SoloDevMixin, View):
         form = BarrioAdminForm(request.POST)
         if form.is_valid():
             b = form.save()
+            _registrar_auditoria_admin(
+                request.user, 'barrio', b.pk, AuditLog.ACCION_CREACION,
+                'nombre', None, b.nombre
+            )
             messages.success(request, f'Barrio "{b.nombre}" creado correctamente.')
             return redirect('admin_tecnico_barrios')
         return render(request, 'gestion/admin_tecnico/barrio_form.html', {
@@ -373,6 +431,10 @@ class AdminBarrioUpdateView(SoloDevMixin, View):
         form = BarrioAdminForm(request.POST, instance=barrio)
         if form.is_valid():
             form.save()
+            _registrar_auditoria_admin(
+                request.user, 'barrio', barrio.pk, AuditLog.ACCION_MODIFICACION,
+                'nombre', None, barrio.nombre
+            )
             messages.success(request, f'Barrio "{barrio.nombre}" actualizado.')
             return redirect('admin_tecnico_barrios')
         return render(request, 'gestion/admin_tecnico/barrio_form.html', {
@@ -430,7 +492,13 @@ class AdminAuditoriaListView(SoloDevMixin, View):
         params_sin_page = request.GET.copy()
         params_sin_page.pop('page', None)
 
-        entidades_choices = list(AuditLog.ENTIDADES_CHOICES) + [('eje', 'Eje Estratégico')]
+        entidades_choices = list(AuditLog.ENTIDADES_CHOICES) + [
+            ('eje', 'Eje Estratégico'),
+            ('usuario', 'Usuario Operativo'),
+            ('area', 'Secretaría'),
+            ('direccion', 'Dirección / Subdirección'),
+            ('barrio', 'Barrio'),
+        ]
 
         return render(request, 'gestion/admin_tecnico/auditoria_lista.html', {
             'logs': page_obj.object_list,

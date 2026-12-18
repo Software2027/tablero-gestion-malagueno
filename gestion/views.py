@@ -72,6 +72,8 @@ class MunicipalLoginView(LoginView):
         return super().form_valid(form)
 
     def get_success_url(self):
+        if get_rol(self.request.user) == PerfilUsuario.Rol.PUBLICO:
+            return reverse('gestion:estadisticas_dashboard')
         return reverse('panel_ejecutivo')
 
 
@@ -81,6 +83,11 @@ class MunicipalLoginView(LoginView):
 class PanelEjecutivoView(PermisoRequeridoMixin, TemplateView):
     template_name = 'gestion/panel/panel_ejecutivo.html'
     LIMITE_COLUMNA = 5
+
+    def dispatch(self, request, *args, **kwargs):
+        if request.user.is_authenticated and get_rol(request.user) == PerfilUsuario.Rol.PUBLICO:
+            return redirect('gestion:estadisticas_dashboard')
+        return super().dispatch(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -362,6 +369,7 @@ class TareasListView(PermisoRequeridoMixin, ScopeTareaQuerysetMixin, ListView):
     template_name = 'gestion/tareas/tareas_lista.html'
     context_object_name = 'tareas'
     paginate_by = 15
+    permiso_requerido = 'ver_tarea'
 
     def _usa_bandejas(self):
         return get_rol(self.request.user) in (
@@ -593,21 +601,47 @@ def _enriquecer_contexto_form_tarea(context, user, tarea_actual=None):
     context['mapa_barrios_json'] = json.dumps(mapa_barrios)
 
     mapa_proyectos = {}
-    for p in queryset_proyectos_visibles(user).prefetch_related('tareas'):
+    for p in queryset_proyectos_visibles(user).select_related('secretaria_responsable').prefetch_related('tareas', 'direcciones_intervinientes__area'):
         tareas_otras = [
             t for t in p.tareas.all()
             if not t.archivado and (tarea_actual is None or t.pk != tarea_actual.pk)
         ]
         comprometido = sum((float(t.monto_contractual_actualizado or 0) for t in tareas_otras), 0.0)
         mca = float(p.mca_calculado or 0)
+
+        dirs_interv = [d for d in p.direcciones_intervinientes.all() if d.activo]
+        secs_dict = {}
+        if p.secretaria_responsable_id and p.secretaria_responsable.activo:
+            secs_dict[p.secretaria_responsable_id] = {
+                'id': p.secretaria_responsable_id,
+                'nombre': p.secretaria_responsable.nombre,
+            }
+        for d in dirs_interv:
+            if d.area_id and d.area_id not in secs_dict and d.area.activo:
+                secs_dict[d.area_id] = {
+                    'id': d.area_id,
+                    'nombre': d.area.nombre,
+                }
+
         mapa_proyectos[str(p.pk)] = {
             'id': p.pk,
             'nombre': p.nombre,
             'mca': mca,
             'comprometido_otras': comprometido,
             'disponible': mca - comprometido,
+            'fecha_programada': p.fecha_programada.isoformat() if p.fecha_programada else '',
+            'fecha_programada_str': p.fecha_programada.strftime('%d/%m/%Y') if p.fecha_programada else '',
+            'secretaria_id': p.secretaria_responsable_id,
+            'secretarias': sorted(secs_dict.values(), key=lambda x: x['nombre']),
+            'direcciones_intervinientes': [
+                {'id': d.pk, 'nombre': d.nombre, 'area_id': d.area_id}
+                for d in dirs_interv
+            ],
         }
     context['mapa_proyectos_json'] = json.dumps(mapa_proyectos)
+    context['es_rol_superior_tarea'] = rol in (
+        PerfilUsuario.Rol.DEV, PerfilUsuario.Rol.INTENDENCIA, PerfilUsuario.Rol.ASESORIA
+    )
     return context
 
 
@@ -1921,6 +1955,8 @@ class NotificacionesListView(PermisoRequeridoMixin, View):
     """
     def get(self, request):
         rol = get_rol(request.user)
+        if rol == PerfilUsuario.Rol.PUBLICO:
+            return denegar_permiso(request, "El rol Público / Auditoría solo tiene acceso al módulo de Estadísticas.")
         es_rol_global = rol in (
             PerfilUsuario.Rol.DEV,
             PerfilUsuario.Rol.INTENDENCIA,

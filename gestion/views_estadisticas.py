@@ -18,10 +18,36 @@ from django.views.generic import TemplateView, View
 from .models import Eje, Proyecto, Tarea, Area, Direccion, Barrio, PerfilUsuario
 from .utils import (
     PermisoRequeridoMixin, get_rol,
+    _get_secretaria_usuario, _get_direccion_usuario, _get_direccion_ids_usuario,
+    dependencias_permitidas_para_usuario,
     queryset_proyectos_visibles, queryset_tareas_visibles,
     calcular_semaforo_area, calcular_semaforo_proyecto,
     consolidar_metricas_financieras, consolidar_impacto_barrial
 )
+
+
+def _obtener_alcance_usuario_stats(user):
+    """Determina el rol, área/dirección asignada y etiqueta de alcance para Estadísticas."""
+    rol = get_rol(user)
+    sec = _get_secretaria_usuario(user)
+    dep = _get_direccion_usuario(user)
+    dir_ids = _get_direccion_ids_usuario(user)
+    es_global = rol in (PerfilUsuario.Rol.DEV, PerfilUsuario.Rol.INTENDENCIA, PerfilUsuario.Rol.ASESORIA)
+
+    if es_global:
+        etiqueta = "Vista Global Municipal (Todas las Secretarías y Direcciones)"
+    elif rol == PerfilUsuario.Rol.SECRETARIA:
+        etiqueta = f"Secretaría: {sec.nombre}" if sec else "Secretaría sin asignar"
+    elif rol == PerfilUsuario.Rol.DIRECCION:
+        etiqueta = f"Dirección: {dep.nombre}" if dep else "Dirección sin asignar"
+    elif rol == PerfilUsuario.Rol.SUBDIRECCION:
+        etiqueta = f"Subdirección: {dep.nombre}" if dep else "Subdirección sin asignar"
+    elif rol == PerfilUsuario.Rol.PUBLICO:
+        etiqueta = "Consulta Pública (Proyectos y Tareas Finalizados)"
+    else:
+        etiqueta = "Sin alcance asignado"
+
+    return rol, sec, dep, dir_ids, etiqueta, es_global
 
 
 def _aplicar_filtros_estadisticas(request):
@@ -128,13 +154,16 @@ def _aplicar_filtros_estadisticas(request):
     return tareas_qs, proyectos_qs
 
 
-def _construir_datasets_estadisticas(tareas_qs, proyectos_qs):
+def _construir_datasets_estadisticas(tareas_qs, proyectos_qs, user=None):
     """Construye los datasets serializables en JSON para Chart.js 4.x."""
     hoy = date.today()
     limite_7d = hoy + timedelta(days=7)
 
     tareas_list = list(tareas_qs)
     proyectos_list = list(proyectos_qs)
+    rol = get_rol(user) if user else None
+    sec_u = _get_secretaria_usuario(user) if user else None
+    dir_ids_u = set(_get_direccion_ids_usuario(user)) if user else set()
 
     # a. Avance por Eje (barras apiladas por estado de tarea)
     estados_orden = [
@@ -158,9 +187,13 @@ def _construir_datasets_estadisticas(tareas_qs, proyectos_qs):
             'data': [ejes_map[eje_nom][est_key] for eje_nom in ejes_labels],
         })
 
-    # b. Avance por Proyecto (barras horizontales con % avance_ponderado)
+    # b. Avance por Proyecto (barras horizontales con % avance_ponderado y color semántico)
     proy_labels = [p.nombre for p in proyectos_list[:15]]
     proy_avances = [float(p.avance_ponderado) for p in proyectos_list[:15]]
+    proy_colores = [
+        '#338c33' if av >= 80 else ('#246da8' if av >= 40 else '#d97706')
+        for av in proy_avances
+    ]
 
     # c. Evolución temporal: tareas finalizadas vs programadas por mes (YYYY-MM)
     meses_prog = defaultdict(int)
@@ -175,13 +208,37 @@ def _construir_datasets_estadisticas(tareas_qs, proyectos_qs):
     if not meses_labels:
         meses_labels = [hoy.strftime('%Y-%m')]
 
-    # d. Presupuesto por Secretaría (MCA, devengado, pagado)
+    # d. Presupuesto adaptado al alcance del rol (MCA, devengado, pagado)
     sec_finanzas = defaultdict(lambda: {'mca': Decimal('0.00'), 'dev': Decimal('0.00'), 'pag': Decimal('0.00')})
-    for t in tareas_list:
-        cod = t.area_principal.codigo if t.area_principal_id else 'OTRA'
-        sec_finanzas[cod]['mca'] += t.monto_contractual_actualizado
-        sec_finanzas[cod]['dev'] += (t.monto_devengado or Decimal('0.00'))
-        sec_finanzas[cod]['pag'] += (t.monto_pagado or Decimal('0.00'))
+    if rol in (PerfilUsuario.Rol.DIRECCION, PerfilUsuario.Rol.SUBDIRECCION):
+        presupuesto_titulo = "Presupuesto de tu Área (Propias vs. Compartidas)"
+        for t in tareas_list:
+            if t.direccion_id in dir_ids_u:
+                etiqueta = t.direccion.nombre if t.direccion_id else 'Propia'
+            else:
+                etiqueta = 'Compartidas (Colaboraciones)'
+            sec_finanzas[etiqueta]['mca'] += t.monto_contractual_actualizado
+            sec_finanzas[etiqueta]['dev'] += (t.monto_devengado or Decimal('0.00'))
+            sec_finanzas[etiqueta]['pag'] += (t.monto_pagado or Decimal('0.00'))
+    elif rol == PerfilUsuario.Rol.SECRETARIA:
+        presupuesto_titulo = "Presupuesto por Dirección / Subdirección"
+        for t in tareas_list:
+            if sec_u and t.area_principal_id != sec_u.pk:
+                etiqueta = f"Colab. ({t.area_principal.codigo if t.area_principal_id else 'OTRA'})"
+            elif t.direccion_id:
+                etiqueta = t.direccion.nombre
+            else:
+                etiqueta = "Nivel Secretaría"
+            sec_finanzas[etiqueta]['mca'] += t.monto_contractual_actualizado
+            sec_finanzas[etiqueta]['dev'] += (t.monto_devengado or Decimal('0.00'))
+            sec_finanzas[etiqueta]['pag'] += (t.monto_pagado or Decimal('0.00'))
+    else:
+        presupuesto_titulo = "Presupuesto por Secretaría"
+        for t in tareas_list:
+            cod = t.area_principal.codigo if t.area_principal_id else 'OTRA'
+            sec_finanzas[cod]['mca'] += t.monto_contractual_actualizado
+            sec_finanzas[cod]['dev'] += (t.monto_devengado or Decimal('0.00'))
+            sec_finanzas[cod]['pag'] += (t.monto_pagado or Decimal('0.00'))
 
     sec_labels = sorted(sec_finanzas.keys())
 
@@ -219,6 +276,7 @@ def _construir_datasets_estadisticas(tareas_qs, proyectos_qs):
         'avance_por_proyecto': {
             'labels': proy_labels,
             'data': proy_avances,
+            'colors': proy_colores,
         },
         'evolucion_temporal': {
             'labels': meses_labels,
@@ -226,6 +284,7 @@ def _construir_datasets_estadisticas(tareas_qs, proyectos_qs):
             'finalizadas': [meses_fin[m] for m in meses_labels],
         },
         'presupuesto_por_secretaria': {
+            'title': presupuesto_titulo,
             'labels': sec_labels,
             'mca': [float(sec_finanzas[s]['mca']) for s in sec_labels],
             'devengado': [float(sec_finanzas[s]['dev']) for s in sec_labels],
@@ -234,6 +293,7 @@ def _construir_datasets_estadisticas(tareas_qs, proyectos_qs):
         'cumplimiento_plazos': {
             'labels': ['En plazo / Finalizadas', 'Vencidas', 'Próximas a vencer (≤7d)'],
             'data': [en_plazo, vencidas, proximas],
+            'total': en_plazo + vencidas + proximas,
         },
         'por_barrio': {
             'labels': [b[0] for b in barrios_ordenados],
@@ -254,34 +314,140 @@ class EstadisticasDashboardView(PermisoRequeridoMixin, TemplateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         user = self.request.user
-        rol = get_rol(user)
+        rol, sec_usuario, dir_usuario, dir_ids, alcance_banner, es_rol_global = _obtener_alcance_usuario_stats(user)
         tareas_qs, proyectos_qs = _aplicar_filtros_estadisticas(self.request)
 
-        # Semáforo por Secretaría sobre las tareas visibles
-        areas_ids = set(tareas_qs.values_list('area_principal_id', flat=True))
-        if rol in (PerfilUsuario.Rol.DEV, PerfilUsuario.Rol.INTENDENCIA, PerfilUsuario.Rol.ASESORIA):
-            areas = Area.objects.filter(activo=True).order_by('nombre')
-        else:
-            areas = Area.objects.filter(pk__in=areas_ids, activo=True).order_by('nombre')
-
+        # Semáforo y Matriz aislados según el rol del usuario
         semaforos = []
         conteo_semaforo = {'ROJO': 0, 'AMARILLO': 0, 'VERDE': 0, 'GRIS': 0}
-        for a in areas:
-            info = calcular_semaforo_area(a)
-            conteo_semaforo[info['estado']] = conteo_semaforo.get(info['estado'], 0) + 1
-            semaforos.append({'area': a, 'info': info})
+        matriz_areas = []
+        mostrar_tab_semaforo = True
+        titulo_tab_semaforo = "Secretarías y Semáforo"
+
+        if rol in (PerfilUsuario.Rol.DIRECCION, PerfilUsuario.Rol.SUBDIRECCION):
+            hijas_qs = Direccion.objects.none()
+            if rol == PerfilUsuario.Rol.DIRECCION and dir_usuario:
+                hijas_ids = [did for did in dir_ids if did != dir_usuario.pk]
+                if hijas_ids:
+                    hijas_qs = Direccion.objects.filter(pk__in=hijas_ids, activo=True).order_by('orden', 'nombre')
+
+            if hijas_qs.exists():
+                titulo_tab_semaforo = "Subdirecciones y Semáforo"
+                for sub in hijas_qs:
+                    t_sub = tareas_qs.filter(Q(direccion=sub) | Q(direcciones_invitadas=sub)).distinct()
+                    info_sub = calcular_semaforo_area(sec_usuario, tareas_qs=t_sub)
+                    conteo_semaforo[info_sub['estado']] = conteo_semaforo.get(info_sub['estado'], 0) + 1
+                    semaforos.append({'area': sec_usuario, 'dependencia': sub, 'info': info_sub})
+            else:
+                mostrar_tab_semaforo = False
+
+            if sec_usuario:
+                info = calcular_semaforo_area(sec_usuario, tareas_qs=tareas_qs)
+                if not mostrar_tab_semaforo:
+                    conteo_semaforo[info['estado']] = conteo_semaforo.get(info['estado'], 0) + 1
+                propias_proy = proyectos_qs.filter(secretaria_responsable=sec_usuario).count()
+                comp_proy = proyectos_qs.exclude(secretaria_responsable=sec_usuario).distinct().count()
+                propias_tar = tareas_qs.filter(direccion_id__in=dir_ids).count()
+                comp_tar = tareas_qs.exclude(direccion_id__in=dir_ids).distinct().count()
+                matriz_areas.append({
+                    'area': sec_usuario,
+                    'dependencia': dir_usuario,
+                    'semaforo': info,
+                    'finanzas': consolidar_metricas_financieras(tareas_qs),
+                    'propias_proyectos': propias_proy,
+                    'compartidos_proyectos': comp_proy,
+                    'propias_tareas': propias_tar,
+                    'compartidas_tareas': comp_tar,
+                })
+        elif rol == PerfilUsuario.Rol.SECRETARIA:
+            titulo_tab_semaforo = "Direcciones y Semáforo"
+            areas = Area.objects.filter(pk=sec_usuario.pk, activo=True) if sec_usuario else Area.objects.none()
+            deps_sec = Direccion.objects.filter(area=sec_usuario, activo=True).order_by('orden', 'nombre') if sec_usuario else Direccion.objects.none()
+            if deps_sec.exists():
+                for dep in deps_sec:
+                    t_dep = tareas_qs.filter(Q(direccion=dep) | Q(direcciones_invitadas=dep)).distinct()
+                    info_dep = calcular_semaforo_area(sec_usuario, tareas_qs=t_dep)
+                    conteo_semaforo[info_dep['estado']] = conteo_semaforo.get(info_dep['estado'], 0) + 1
+                    semaforos.append({'area': sec_usuario, 'dependencia': dep, 'info': info_dep})
+            else:
+                mostrar_tab_semaforo = False
+
+            for a in areas:
+                info = calcular_semaforo_area(a, tareas_qs=tareas_qs)
+                propias_proy = proyectos_qs.filter(secretaria_responsable=a).count()
+                comp_proy = proyectos_qs.filter(
+                    direcciones_intervinientes__area=a
+                ).exclude(secretaria_responsable=a).distinct().count()
+                propias_tar = tareas_qs.filter(area_principal=a).count()
+                comp_tar = tareas_qs.filter(
+                    Q(direcciones_invitadas__area=a) | Q(area_principal=a, es_otra=True)
+                ).distinct().count()
+                matriz_areas.append({
+                    'area': a,
+                    'semaforo': info,
+                    'finanzas': consolidar_metricas_financieras(tareas_qs),
+                    'propias_proyectos': propias_proy,
+                    'compartidos_proyectos': comp_proy,
+                    'propias_tareas': propias_tar,
+                    'compartidas_tareas': comp_tar,
+                })
+        else:
+            sec_f = self.request.GET.get('secretaria')
+            areas_ids = set(tareas_qs.values_list('area_principal_id', flat=True))
+            if es_rol_global:
+                areas = Area.objects.filter(activo=True).order_by('nombre')
+                if sec_f:
+                    areas = areas.filter(pk=sec_f)
+            else:
+                areas = Area.objects.filter(pk__in=areas_ids, activo=True).order_by('nombre')
+            for a in areas:
+                tareas_area = tareas_qs.filter(area_principal=a)
+                info = calcular_semaforo_area(a, tareas_qs=tareas_area)
+                conteo_semaforo[info['estado']] = conteo_semaforo.get(info['estado'], 0) + 1
+                semaforos.append({'area': a, 'info': info})
+                propias_proy = proyectos_qs.filter(secretaria_responsable=a).count()
+                comp_proy = proyectos_qs.filter(
+                    direcciones_intervinientes__area=a
+                ).exclude(secretaria_responsable=a).distinct().count()
+                propias_tar = tareas_area.count()
+                comp_tar = tareas_qs.filter(
+                    Q(direcciones_invitadas__area=a) | Q(area_principal=a, es_otra=True)
+                ).distinct().count()
+                matriz_areas.append({
+                    'area': a,
+                    'semaforo': info,
+                    'finanzas': consolidar_metricas_financieras(tareas_area),
+                    'propias_proyectos': propias_proy,
+                    'compartidos_proyectos': comp_proy,
+                    'propias_tareas': propias_tar,
+                    'compartidas_tareas': comp_tar,
+                })
 
         context['semaforos'] = semaforos
         context['conteo_semaforo'] = conteo_semaforo
+        context['mostrar_tab_semaforo'] = mostrar_tab_semaforo
+        context['titulo_tab_semaforo'] = titulo_tab_semaforo
         context['finanzas_resumen'] = consolidar_metricas_financieras(tareas_qs)
         context['total_proyectos'] = proyectos_qs.count()
         context['total_tareas'] = tareas_qs.count()
+        context['alcance_banner'] = alcance_banner
+        context['es_rol_global_stats'] = es_rol_global
+        context['es_rol_direccion_stats'] = rol in (PerfilUsuario.Rol.DIRECCION, PerfilUsuario.Rol.SUBDIRECCION)
+        if rol in (PerfilUsuario.Rol.DIRECCION, PerfilUsuario.Rol.SUBDIRECCION):
+            context['titulo_presupuesto_chart'] = "Presupuesto de tu Área (Propias vs. Compartidas)"
+        elif rol == PerfilUsuario.Rol.SECRETARIA:
+            context['titulo_presupuesto_chart'] = "Presupuesto por Dirección / Subdirección"
+        else:
+            context['titulo_presupuesto_chart'] = "Presupuesto por Secretaría (MCA / Devengado / Pagado)"
 
         # Matrices comparativas unificadas (ex-módulo Reportes)
         eje_id = self.request.GET.get('eje')
         ejes_activos = Eje.objects.filter(activo=True).order_by('nombre')
         if eje_id:
             ejes_activos = ejes_activos.filter(pk=eje_id)
+        if not es_rol_global:
+            ejes_visibles_ids = set(proyectos_qs.values_list('eje_id', flat=True))
+            ejes_activos = ejes_activos.filter(pk__in=ejes_visibles_ids)
 
         proyectos_list = list(proyectos_qs)
         matriz_ejes = []
@@ -306,31 +472,12 @@ class EstadisticasDashboardView(PermisoRequeridoMixin, TemplateView):
                 'semaforo': sem_estado,
             })
         context['matriz_ejes'] = matriz_ejes
-
-        matriz_areas = []
-        for a in areas:
-            tareas_area = tareas_qs.filter(area_principal=a)
-            propias_proy = proyectos_qs.filter(secretaria_responsable=a).count()
-            comp_proy = proyectos_qs.filter(
-                direcciones_intervinientes__area=a
-            ).exclude(secretaria_responsable=a).distinct().count()
-            propias_tar = tareas_area.count()
-            comp_tar = tareas_qs.filter(
-                Q(direcciones_invitadas__area=a) | Q(area_principal=a, es_otra=True)
-            ).distinct().count()
-            matriz_areas.append({
-                'area': a,
-                'semaforo': calcular_semaforo_area(a),
-                'finanzas': consolidar_metricas_financieras(tareas_area),
-                'propias_proyectos': propias_proy,
-                'compartidos_proyectos': comp_proy,
-                'propias_tareas': propias_tar,
-                'compartidas_tareas': comp_tar,
-            })
         context['matriz_areas'] = matriz_areas
 
         barrio_id = self.request.GET.get('barrio')
-        matriz_barrios = consolidar_impacto_barrial()
+        matriz_barrios = consolidar_impacto_barrial(tareas_qs=tareas_qs)
+        if not es_rol_global or self.request.GET:
+            matriz_barrios = [b for b in matriz_barrios if b['total_intervenciones'] > 0]
         if barrio_id:
             matriz_barrios = [b for b in matriz_barrios if str(b['barrio'].pk) == str(barrio_id)]
         context['matriz_barrios'] = matriz_barrios
@@ -340,11 +487,21 @@ class EstadisticasDashboardView(PermisoRequeridoMixin, TemplateView):
             for p in proyectos_list
         ]
 
-        # Catálogos para filtros
-        context['ejes'] = Eje.objects.filter(activo=True).order_by('nombre')
+        # Catálogos para filtros acotados por rol
+        if es_rol_global:
+            context['ejes'] = Eje.objects.filter(activo=True).order_by('nombre')
+            context['secretarias'] = Area.objects.filter(activo=True).order_by('nombre')
+            context['direcciones'] = Direccion.objects.filter(activo=True).select_related('area')
+        elif rol == PerfilUsuario.Rol.SECRETARIA:
+            context['ejes'] = Eje.objects.filter(activo=True, pk__in=proyectos_qs.values_list('eje_id', flat=True)).order_by('nombre')
+            context['secretarias'] = Area.objects.filter(pk=sec_usuario.pk, activo=True) if sec_usuario else Area.objects.none()
+            context['direcciones'] = dependencias_permitidas_para_usuario(user)
+        else:
+            context['ejes'] = Eje.objects.filter(activo=True, pk__in=proyectos_qs.values_list('eje_id', flat=True)).order_by('nombre')
+            context['secretarias'] = Area.objects.filter(pk=sec_usuario.pk, activo=True) if sec_usuario else Area.objects.none()
+            context['direcciones'] = dependencias_permitidas_para_usuario(user)
+
         context['proyectos'] = queryset_proyectos_visibles(user).order_by('nombre')
-        context['secretarias'] = Area.objects.filter(activo=True).order_by('nombre')
-        context['direcciones'] = Direccion.objects.filter(activo=True).select_related('area')
         context['estados'] = Tarea.ESTADOS_CHOICES
         context['barrios'] = Barrio.objects.all().order_by('nombre')
         context['filtros_activos'] = self.request.GET
@@ -368,7 +525,7 @@ class EstadisticasApiView(PermisoRequeridoMixin, View):
             return JsonResponse(cached_data)
 
         tareas_qs, proyectos_qs = _aplicar_filtros_estadisticas(request)
-        data = _construir_datasets_estadisticas(tareas_qs, proyectos_qs)
+        data = _construir_datasets_estadisticas(tareas_qs, proyectos_qs, user=user)
         cache.set(cache_key, data, ttl)
         return JsonResponse(data)
 
@@ -421,7 +578,7 @@ class EstadisticasExportPDFView(PermisoRequeridoMixin, TemplateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         tareas_qs, proyectos_qs = _aplicar_filtros_estadisticas(self.request)
-        datasets = _construir_datasets_estadisticas(tareas_qs, proyectos_qs)
+        datasets = _construir_datasets_estadisticas(tareas_qs, proyectos_qs, user=self.request.user)
 
         context['fecha_hora_generado'] = datetime.now().strftime("%d/%m/%Y, %H:%M:%S")
         context['finanzas'] = consolidar_metricas_financieras(tareas_qs)

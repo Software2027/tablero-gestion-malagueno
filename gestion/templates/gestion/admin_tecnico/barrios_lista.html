@@ -3,17 +3,17 @@
 {% block title %}Barrios — Administración Técnica{% endblock %}
 
 {% block content %}
-<div class="panel" style="margin-bottom:16px;">
-    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
-        <div>
-            <a href="{% url 'admin_tecnico_home' %}" style="font-size:0.84rem; color:#2563eb; text-decoration:none;">
-                <i class="fa-solid fa-arrow-left"></i> Volver a Administración Técnica
-            </a>
-            <h1 style="margin:4px 0 0; font-size:1.3rem; color:#0f172a;">
-                <i class="fa-solid fa-location-dot" style="color:#d97706; margin-right:6px;"></i>
-                Catálogo de Barrios
-            </h1>
-        </div>
+<div class="main-header">
+    <div>
+        <a href="{% url 'admin_tecnico_home' %}" style="font-size:0.84rem; text-decoration:none; display:inline-block; margin-bottom:4px;">
+            <i class="fa-solid fa-arrow-left"></i> Volver a Administración Técnica
+        </a>
+        <h1>
+            <i class="fa-solid fa-location-dot" style="color:#86efac; margin-right:6px;"></i>
+            Catálogo de Barrios
+        </h1>
+    </div>
+    <div class="actions">
         <a href="{% url 'admin_tecnico_barrio_create' %}" class="btn btn-primary">
             <i class="fa-solid fa-plus"></i> Nuevo Barrio
         </a>

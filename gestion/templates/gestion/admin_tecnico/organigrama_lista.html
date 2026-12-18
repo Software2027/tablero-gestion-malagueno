@@ -3,28 +3,26 @@
 {% block title %}Organigrama Municipal — Administración Técnica{% endblock %}
 
 {% block content %}
-<div class="panel" style="margin-bottom:16px;">
-    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
-        <div>
-            <a href="{% url 'admin_tecnico_home' %}" style="font-size:0.84rem; color:#2563eb; text-decoration:none;">
-                <i class="fa-solid fa-arrow-left"></i> Volver a Administración Técnica
-            </a>
-            <h1 style="margin:4px 0 0; font-size:1.3rem; color:#0f172a;">
-                <i class="fa-solid fa-sitemap" style="color:#0d9488; margin-right:6px;"></i>
-                Organigrama Municipal
-            </h1>
-            <p style="margin:2px 0 0; color:#64748b; font-size:0.86rem;">
-                Secretarías, Direcciones y Subdirecciones. Las desactivaciones preservan el historial de proyectos y tareas.
-            </p>
-        </div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <a href="{% url 'admin_tecnico_area_create' %}" class="btn btn-primary">
-                <i class="fa-solid fa-plus"></i> Nueva Secretaría
-            </a>
-            <a href="{% url 'admin_tecnico_dir_create' %}" class="btn alt">
-                <i class="fa-solid fa-plus"></i> Nueva Dirección / Subdirección
-            </a>
-        </div>
+<div class="main-header">
+    <div>
+        <a href="{% url 'admin_tecnico_home' %}" style="font-size:0.84rem; text-decoration:none; display:inline-block; margin-bottom:4px;">
+            <i class="fa-solid fa-arrow-left"></i> Volver a Administración Técnica
+        </a>
+        <h1>
+            <i class="fa-solid fa-sitemap" style="color:#86efac; margin-right:6px;"></i>
+            Organigrama Municipal
+        </h1>
+        <p>
+            Secretarías, Direcciones y Subdirecciones. Las desactivaciones preservan el historial de proyectos y tareas.
+        </p>
+    </div>
+    <div class="actions">
+        <a href="{% url 'admin_tecnico_area_create' %}" class="btn btn-primary">
+            <i class="fa-solid fa-plus"></i> Nueva Secretaría
+        </a>
+        <a href="{% url 'admin_tecnico_dir_create' %}" class="btn alt">
+            <i class="fa-solid fa-plus"></i> Nueva Dirección / Subdirección
+        </a>
     </div>
 </div>
 

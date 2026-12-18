@@ -3,22 +3,20 @@
 {% block title %}Administración Técnica{% endblock %}
 
 {% block content %}
-<div class="panel" style="margin-bottom: 18px;">
-    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
-        <div>
-            <h1 style="margin:0; font-size:1.35rem; color:#0f172a;">
-                <i class="fa-solid fa-screwdriver-wrench" style="color:#1e3a8a; margin-right:8px;"></i>
-                Administración Técnica (DEV)
-            </h1>
-            <p style="margin:4px 0 0; color:#64748b; font-size:0.9rem;">
-                Gestión centralizada de usuarios operativos, organigrama municipal, barrios y auditoría del sistema.
-            </p>
-        </div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <a href="/admin/" target="_blank" rel="noopener" class="btn alt">
-                <i class="fa-solid fa-shield-halved"></i> Respaldo Django Admin
-            </a>
-        </div>
+<div class="main-header">
+    <div>
+        <h1>
+            <i class="fa-solid fa-screwdriver-wrench" style="color:#86efac; margin-right:8px;"></i>
+            Administración Técnica (DEV)
+        </h1>
+        <p>
+            Gestión centralizada de usuarios operativos, organigrama municipal, barrios y auditoría del sistema.
+        </p>
+    </div>
+    <div class="actions">
+        <a href="/admin/" target="_blank" rel="noopener" class="btn alt">
+            <i class="fa-solid fa-shield-halved"></i> Respaldo Django Admin
+        </a>
     </div>
 </div>
 
@@ -111,7 +109,7 @@
                             <strong>{{ log.usuario.get_full_name|default:log.usuario.username }}</strong>
                             <div style="font-size:0.78rem; color:#64748b;">
                                 @{{ log.usuario.username }}
-                                {% if log.usuario.perfil %} · {{ log.usuario.perfil.get_rol_display }}{% endif %}
+                                {% if log.usuario.is_superuser %} · DEV (Superusuario){% elif log.usuario.perfil %} · {{ log.usuario.perfil.get_rol_display }}{% endif %}
                             </div>
                         {% else %}
                             <span style="color:#64748b;">Sistema</span>

@@ -3,20 +3,20 @@
 {% block title %}Usuarios Operativos — Administración Técnica{% endblock %}
 
 {% block content %}
-<div class="panel" style="margin-bottom:16px;">
-    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
-        <div>
-            <a href="{% url 'admin_tecnico_home' %}" style="font-size:0.84rem; color:#2563eb; text-decoration:none;">
-                <i class="fa-solid fa-arrow-left"></i> Volver a Administración Técnica
-            </a>
-            <h1 style="margin:4px 0 0; font-size:1.3rem; color:#0f172a;">
-                <i class="fa-solid fa-users-gear" style="color:#2563eb; margin-right:6px;"></i>
-                Usuarios Operativos
-            </h1>
-            <p style="margin:2px 0 0; color:#64748b; font-size:0.86rem;">
-                Alta, edición, restablecimiento de contraseña y desactivación lógica de usuarios operativos (sin acceso de superusuario).
-            </p>
-        </div>
+<div class="main-header">
+    <div>
+        <a href="{% url 'admin_tecnico_home' %}" style="font-size:0.84rem; text-decoration:none; display:inline-block; margin-bottom:4px;">
+            <i class="fa-solid fa-arrow-left"></i> Volver a Administración Técnica
+        </a>
+        <h1>
+            <i class="fa-solid fa-users-gear" style="color:#86efac; margin-right:6px;"></i>
+            Usuarios Operativos
+        </h1>
+        <p>
+            Alta, edición, restablecimiento de contraseña y desactivación lógica de usuarios operativos (sin acceso de superusuario).
+        </p>
+    </div>
+    <div class="actions">
         <a href="{% url 'admin_tecnico_usuario_create' %}" class="btn btn-primary">
             <i class="fa-solid fa-user-plus"></i> Nuevo Usuario Operativo
         </a>

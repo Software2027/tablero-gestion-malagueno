@@ -380,14 +380,15 @@ main {
   margin: 0 auto;
 }
 
-/* Encabezado Principal */
+/* Encabezado Principal (estilo oscuro ejecutivo igual al sidebar) */
 main > header, .main-header {
-  background: #ffffff;
-  border: 1px solid var(--border);
+  background: linear-gradient(165deg, #0C3613 0%, #08260d 62%, #051a09 100%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 18px;
   padding: 23px 25px;
   margin-bottom: 22px;
   box-shadow: var(--shadow);
+  color: #ffffff;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -395,18 +396,34 @@ main > header, .main-header {
   flex-wrap: wrap;
 }
 
-main > header h2, .main-header h2 {
+main > header h1, main > header h2, main > header h3,
+.main-header h1, .main-header h2, .main-header h3 {
   font-size: clamp(23px, 2.2vw, 30px);
   font-weight: 800;
   letter-spacing: -0.8px;
-  color: var(--navy);
+  color: #ffffff;
   margin: 0 0 4px;
 }
 
-main > header p, .main-header p {
+main > header p, main > header .muted, main > header small,
+.main-header p, .main-header .muted, .main-header small {
   font-size: 13px;
-  color: var(--muted);
+  color: rgba(255, 255, 255, 0.8);
   margin: 0;
+}
+
+main > header a:not(.btn), .main-header a:not(.btn) {
+  color: #bbf7d0 !important;
+}
+
+main > header .actions .btn.alt, .main-header .actions .btn.alt {
+  background: rgba(255, 255, 255, 0.94);
+  color: #0f172a;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+}
+
+main > header .actions .btn.alt:hover, .main-header .actions .btn.alt:hover {
+  background: #ffffff;
 }
 
 .actions {

@@ -3,20 +3,18 @@
 {% block title %}Auditoría y Registros — Administración Técnica{% endblock %}
 
 {% block content %}
-<div class="panel" style="margin-bottom:16px;">
-    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
-        <div>
-            <a href="{% url 'admin_tecnico_home' %}" style="font-size:0.84rem; color:#2563eb; text-decoration:none;">
-                <i class="fa-solid fa-arrow-left"></i> Volver a Administración Técnica
-            </a>
-            <h1 style="margin:4px 0 0; font-size:1.3rem; color:#0f172a;">
-                <i class="fa-solid fa-clipboard-list" style="color:#7c3aed; margin-right:6px;"></i>
-                Auditoría y Registros del Sistema
-            </h1>
-            <p style="margin:2px 0 0; color:#64748b; font-size:0.86rem;">
-                Trazabilidad completa de creación, modificación, validación y desactivación de Ejes, Proyectos, Tareas, Ampliaciones, Reconducciones y Eventos.
-            </p>
-        </div>
+<div class="main-header">
+    <div>
+        <a href="{% url 'admin_tecnico_home' %}" style="font-size:0.84rem; text-decoration:none; display:inline-block; margin-bottom:4px;">
+            <i class="fa-solid fa-arrow-left"></i> Volver a Administración Técnica
+        </a>
+        <h1>
+            <i class="fa-solid fa-clipboard-list" style="color:#86efac; margin-right:6px;"></i>
+            Auditoría y Registros del Sistema
+        </h1>
+        <p>
+            Trazabilidad completa de creación, modificación, validación y desactivación de Ejes, Proyectos, Tareas, Ampliaciones, Reconducciones y Eventos.
+        </p>
     </div>
 </div>
 
@@ -93,7 +91,11 @@
                     <td style="padding:9px 8px;">
                         {% if log.usuario %}
                             <div><strong>{{ log.usuario.get_full_name|default:log.usuario.username }}</strong> <span style="color:#64748b;">(@{{ log.usuario.username }})</span></div>
-                            {% if log.usuario.perfil %}
+                            {% if log.usuario.is_superuser %}
+                            <div style="font-size:0.76rem; color:#4f46e5; font-weight:600;">
+                                DEV · Superusuario
+                            </div>
+                            {% elif log.usuario.perfil %}
                             <div style="font-size:0.76rem; color:#64748b;">
                                 {{ log.usuario.perfil.get_rol_display }}
                                 {% if log.usuario.perfil.secretaria %} · {% include 'includes/secretaria_badge.html' with sec=log.usuario.perfil.secretaria mostrar_nombre=True %}{% endif %}
