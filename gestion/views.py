@@ -42,7 +42,7 @@ from .utils import (
     tiene_supervision_tareas, verificar_inicio_automatico_proyecto,
     verificar_cierre_automatico_proyecto,
     marcar_notificaciones_leidas_por_url, usuarios_superiores_para_respuesta,
-    formatear_firmante_usuario,
+    formatear_firmante_usuario, puede_participar_chat_proyecto,
 )
 
 
@@ -207,6 +207,52 @@ class PanelEjecutivoView(PermisoRequeridoMixin, TemplateView):
             'para_validar': tareas_qs.filter(estado=Tarea.ESTADO_PARA_VALIDAR).count(),
             'finalizadas': tareas_qs.filter(estado=Tarea.ESTADO_FINALIZADA).count(),
             'vencidas': tareas_qs.filter(fecha_limite__lt=hoy).exclude(estado=Tarea.ESTADO_FINALIZADA).count(),
+        }
+
+        def _pct_cumpl(qs_in):
+            tot = qs_in.count()
+            fin = qs_in.filter(estado=Tarea.ESTADO_FINALIZADA).count() if tot else 0
+            return (round((fin / tot) * 100, 1) if tot else 0.0), tot
+
+        if es_secretaria_rol or es_direccion_rol or es_subdireccion_rol:
+            perfil = getattr(usuario, 'perfil', None)
+            sec_u = (perfil.secretaria or perfil.area) if perfil else None
+            dir_u = perfil.direccion if perfil else None
+            etiqueta_c = dir_u.nombre if dir_u else (sec_u.codigo if sec_u else 'Mi Área')
+            prop_pct, prop_tot = _pct_cumpl(
+                tareas_qs.filter(pk__in=queryset_tareas_propias(usuario).values('pk'))
+            )
+            comp_pct, comp_tot = _pct_cumpl(
+                tareas_qs.filter(pk__in=queryset_tareas_compartidas(usuario).values('pk'))
+            )
+            sup_pct, sup_tot = (
+                _pct_cumpl(tareas_qs.filter(pk__in=queryset_tareas_supervision(usuario).values('pk')))
+                if mostrar_sup else (0.0, 0)
+            )
+        else:
+            etiqueta_c = 'Global'
+            if direccion_id and direccion_id.isdigit():
+                d_obj = Direccion.objects.filter(pk=int(direccion_id)).first()
+                if d_obj:
+                    etiqueta_c = d_obj.nombre
+            elif secretaria_id and secretaria_id.isdigit():
+                a_obj = Area.objects.filter(pk=int(secretaria_id)).first()
+                if a_obj:
+                    etiqueta_c = a_obj.codigo
+            prop_pct, prop_tot = _pct_cumpl(tareas_qs)
+            comp_pct, comp_tot = _pct_cumpl(
+                tareas_qs.filter(Q(es_otra=True) | Q(direcciones_invitadas__isnull=False)).distinct()
+            )
+            sup_pct, sup_tot = 0.0, 0
+
+        context['resumen_cumplimiento'] = {
+            'etiqueta': etiqueta_c,
+            'propio_pct': prop_pct,
+            'propio_total': prop_tot,
+            'comp_pct': comp_pct,
+            'comp_total': comp_tot,
+            'sup_pct': sup_pct,
+            'sup_total': sup_tot,
         }
 
         # Parámetros compartidos para arrastrar filtros al hacer clic en "Ver los N ->"
@@ -686,9 +732,28 @@ class TareaUpdateView(PermisoRequeridoMixin, UpdateView):
         return _enriquecer_contexto_form_tarea(context, self.request.user, tarea_actual=self.object)
 
     def form_valid(self, form):
+        tarea_previa = Tarea.objects.get(pk=self.object.pk)
+        anteriores_ids = {u.pk for u in usuarios_responsables_tarea(tarea_previa)}
+
         # Inyectar usuario actual para auditoría (AuditLog)
         form.instance._current_user = self.request.user
         response = super().form_valid(form)
+
+        nuevos_usuarios = [
+            u for u in usuarios_responsables_tarea(self.object)
+            if u.pk not in anteriores_ids
+        ]
+        if nuevos_usuarios:
+            proy_nombre = self.object.proyecto.nombre if self.object.proyecto_id else 'Sin proyecto'
+            notificar_usuarios(
+                nuevos_usuarios,
+                Notificacion.Tipo.TAREA_PENDIENTE,
+                f"Nueva asignación en tarea: {self.object.titulo}",
+                f"Tu área fue incorporada a la tarea '{self.object.titulo}' del proyecto '{proy_nombre}'.",
+                url_destino=reverse('tarea_seguimiento', kwargs={'pk': self.object.pk}),
+                excluir_user=self.request.user,
+            )
+
         if self.object.estado in (Tarea.ESTADO_EN_EJECUCION, Tarea.ESTADO_PARA_VALIDAR, Tarea.ESTADO_FINALIZADA):
             verificar_inicio_automatico_proyecto(self.object.proyecto, self.request.user)
         if self.object.estado == Tarea.ESTADO_FINALIZADA:
@@ -810,6 +875,7 @@ class SeguimientoView(PermisoRequeridoMixin, View):
             'puede_actualizar_seguimiento': puede(request.user, 'actualizar_seguimiento_tarea', tarea) and puede_modificar_estado_actual,
             'puede_editar_tarea': puede(request.user, 'editar_tarea', tarea) and puede_modificar_estado_actual,
             'puede_validar_tarea': puede(request.user, 'validar_tarea', tarea),
+            'puede_usar_chat': bool(tarea.proyecto_id and puede_participar_chat_proyecto(request.user, tarea.proyecto)),
         })
 
     def post(self, request, pk):
@@ -1962,8 +2028,12 @@ class NotificacionesListView(PermisoRequeridoMixin, View):
             PerfilUsuario.Rol.INTENDENCIA,
             PerfilUsuario.Rol.ASESORIA,
         )
-        base_activas = Notificacion.objects.filter(usuario=request.user, archivada=False)
-        base_archivadas = Notificacion.objects.filter(usuario=request.user, archivada=True)
+        base_activas = Notificacion.objects.filter(usuario=request.user, archivada=False).exclude(
+            tipo=Notificacion.Tipo.CHAT_PROYECTO
+        )
+        base_archivadas = Notificacion.objects.filter(usuario=request.user, archivada=True).exclude(
+            tipo=Notificacion.Tipo.CHAT_PROYECTO
+        )
 
         no_leidas = base_activas.filter(leida=False).count()
         leidas_count = base_activas.filter(leida=True).count()

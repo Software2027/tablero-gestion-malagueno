@@ -24,6 +24,8 @@ document.addEventListener('DOMContentLoaded', function () {
         initialView: 'dayGridMonth',
         locale: 'es',
         height: 'auto',
+        eventDisplay: 'block',
+        displayEventTime: false,
         headerToolbar: {
             left: 'prev,next today',
             center: 'title',
@@ -35,12 +37,51 @@ document.addEventListener('DOMContentLoaded', function () {
             week: 'Semana',
             list: 'Lista'
         },
+        eventClassNames: function (arg) {
+            const tipo = (arg.event.extendedProps && arg.event.extendedProps.tipo) || '';
+            if (tipo === 'evento_agenda') return ['fc-ev-oficial'];
+            if (tipo === 'proyecto_programado') return ['fc-ev-proyecto-ref'];
+            if (tipo === 'tarea_programada') return ['fc-ev-tarea-ref'];
+            return [];
+        },
+        eventContent: function (arg) {
+            const props = arg.event.extendedProps || {};
+            const wrap = document.createElement('div');
+            wrap.className = 'fc-ev-inner';
+
+            const icon = document.createElement('i');
+            if (props.tipo === 'evento_agenda') {
+                icon.className = 'fa-solid fa-star fc-ev-icon-oficial';
+            } else if (props.tipo === 'proyecto_programado') {
+                icon.className = 'fa-solid fa-diagram-project';
+            } else {
+                icon.className = 'fa-solid fa-list-check';
+            }
+            wrap.appendChild(icon);
+
+            if (!arg.event.allDay && arg.event.start) {
+                const hora = document.createElement('span');
+                hora.className = 'fc-ev-time';
+                const hh = String(arg.event.start.getHours()).padStart(2, '0');
+                const mm = String(arg.event.start.getMinutes()).padStart(2, '0');
+                hora.textContent = hh + ':' + mm;
+                wrap.appendChild(hora);
+            }
+
+            const titulo = document.createElement('span');
+            titulo.className = 'fc-ev-title';
+            titulo.textContent = arg.event.title;
+            wrap.appendChild(titulo);
+
+            return { domNodes: [wrap] };
+        },
         events: {
             url: apiUrl,
             extraParams: function () {
                 const params = {};
                 const campos = {
                     tipo: 'agFiltroTipo',
+                    alcance_ev: 'agFiltroAlcance',
                     estado: 'agFiltroEstado',
                     eje: 'agFiltroEje',
                     proyecto: 'agFiltroProyecto',
@@ -89,7 +130,12 @@ document.addEventListener('DOMContentLoaded', function () {
             const linkProy = document.getElementById('evModalLinkProyecto');
             const linkLabel = document.getElementById('evModalLinkLabel');
             if (linkProy) {
-                linkProy.href = props.proyecto_url || '#';
+                if (props.proyecto_url) {
+                    linkProy.href = props.proyecto_url;
+                    linkProy.style.display = 'inline-flex';
+                } else {
+                    linkProy.style.display = 'none';
+                }
             }
             if (linkLabel) {
                 linkLabel.textContent = props.link_label || 'Ver proyecto';
@@ -218,6 +264,12 @@ document.addEventListener('DOMContentLoaded', function () {
     renderProyectoOpciones();
 
     const filtroForm = document.getElementById('agendaFiltroForm');
+    const filtroAlcanceEl = document.getElementById('agFiltroAlcance');
+    if (filtroAlcanceEl) {
+        filtroAlcanceEl.addEventListener('change', function () {
+            calendar.refetchEvents();
+        });
+    }
     if (filtroForm) {
         filtroForm.addEventListener('submit', function (e) {
             e.preventDefault();

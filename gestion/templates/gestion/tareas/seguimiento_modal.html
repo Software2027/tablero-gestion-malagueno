@@ -711,4 +711,8 @@
     </div>
 
 </div>
+
+{% if tarea.proyecto %}
+    <span data-chat-proyecto-activo="{{ tarea.proyecto.pk }}" hidden></span>
+{% endif %}
 {% endblock %}

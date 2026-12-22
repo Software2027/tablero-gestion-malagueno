@@ -232,7 +232,7 @@
 </div>
 
 <!-- RESUMEN RÁPIDO POR COLORES -->
-<div class="cards" style="margin-bottom: 22px;">
+<div class="cards" style="margin-bottom: 22px; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px;">
     <div class="card card-blue">
         <span class="card-label"><i class="fa-solid fa-diagram-project fa-fw"></i> Proyectos Visibles</span>
         <strong class="card-value">{{ total_proyectos_visibles }}</strong>
@@ -253,6 +253,21 @@
         <strong class="card-value" style="color: #0d9488;">{{ proyectos_compartidos_count }} / {{ tareas_compartidas_count }}</strong>
         <small class="muted">Proyectos / Tareas colaborativas</small>
     </div>
+    {% if resumen_cumplimiento %}
+    <div class="card card-green">
+        <span class="card-label"><i class="fa-solid fa-chart-line fa-fw"></i> Cumplimiento · {{ resumen_cumplimiento.etiqueta }}</span>
+        <strong class="card-value" style="font-size: 20px;">
+            {{ resumen_cumplimiento.propio_pct }}%
+            <span style="font-size: 12px; font-weight: 600; color: var(--muted);">({{ resumen_cumplimiento.propio_total }} propias)</span>
+        </strong>
+        <small class="muted">
+            Compartidas: <b>{% if resumen_cumplimiento.comp_total %}{{ resumen_cumplimiento.comp_pct }}%{% else %}—{% endif %}</b>
+            {% if resumen_cumplimiento.sup_total %}
+            · Supervisión: <b>{{ resumen_cumplimiento.sup_pct }}%</b>
+            {% endif %}
+        </small>
+    </div>
+    {% endif %}
 </div>
 
 <!-- SELECTOR RÁPIDO DE VISTA -->

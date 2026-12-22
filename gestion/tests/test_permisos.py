@@ -53,7 +53,7 @@ class MatrizPermisosTestCase(TestCase):
             (self.u_pub, 'ver_todo', None, False),
 
             (self.u_ase, 'gestionar_agenda', None, True),
-            (self.u_int, 'gestionar_agenda', None, False),
+            (self.u_int, 'gestionar_agenda', None, True),
             (self.u_int, 'ver_agenda', None, True),
             (self.u_pub, 'ver_agenda', None, False),
 
@@ -587,6 +587,8 @@ class MatrizPermisosTestCase(TestCase):
         self.assertEqual(resp_sec.status_code, 200)
         self.assertNotContains(resp_sec, 'id="panelFiltroSecretaria"')
         self.assertContains(resp_sec, 'Solo Mi Bandeja / Propios')
+        self.assertIn('resumen_cumplimiento', resp_sec.context)
+        self.assertContains(resp_sec, 'Cumplimiento ·')
 
         # 3. PUBLICO: solo accede a Estadísticas (Panel redirige a Estadísticas y módulos operativos devuelven 403)
         self.client.force_login(self.u_pub)
@@ -796,3 +798,356 @@ class MatrizPermisosTestCase(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertFalse(resp.context['user'].is_authenticated)
         self.assertContains(resp, '30 minutos de inactividad')
+
+    def test_chat_interno_proyecto_permisos_adjuntos_y_notificaciones_agrupadas(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from gestion.models import MensajeProyecto, ArchivoChatProyecto
+
+        dir_b1 = Direccion.objects.create(area=self.area_b, nombre='Dir B Invitada Chat')
+        u_dir_b = User.objects.create_user('chat.dir_b', password='Password123!')
+        PerfilUsuario.objects.create(
+            user=u_dir_b, rol=PerfilUsuario.Rol.DIRECCION, secretaria=self.area_b, direccion=dir_b1
+        )
+        area_c = Area.objects.create(codigo='AREA_C', nombre='Secretaría C Ajena')
+        u_ajeno = User.objects.create_user('chat.ajeno', password='Password123!')
+        PerfilUsuario.objects.create(user=u_ajeno, rol=PerfilUsuario.Rol.SECRETARIA, secretaria=area_c)
+
+        t_colab = Tarea.objects.create(
+            proyecto=self.proy_a,
+            titulo='Tarea Colab Chat',
+            area_principal=self.area_a,
+            direccion=self.dir_a,
+            es_otra=True,
+        )
+        t_colab.direcciones_invitadas.add(dir_b1)
+
+        url_list = reverse('gestion:proyecto_chat_mensajes', kwargs={'pk': self.proy_a.pk})
+        url_send = reverse('gestion:proyecto_chat_enviar', kwargs={'pk': self.proy_a.pk})
+
+        # 1. PUBLICO y usuario ajeno reciben 403
+        for u_bloq in (self.u_pub, u_ajeno):
+            self.client.force_login(u_bloq)
+            self.assertEqual(self.client.get(url_list).status_code, 403)
+            self.assertEqual(self.client.post(url_send, {'contenido': 'Hola'}).status_code, 403)
+
+        # 2. Integrante (u_dir) envía dos mensajes seguidos (uno con adjunto) -> NO ensucia Notificacion; marca no leídos en chat
+        self.client.force_login(self.u_dir)
+        adj = SimpleUploadedFile('acta_reunion.pdf', b'%PDF-1.4 contenido prueba', content_type='application/pdf')
+        r1 = self.client.post(url_send, {'contenido': 'Primer mensaje con acta', 'archivos': adj})
+        self.assertEqual(r1.status_code, 201)
+        r2 = self.client.post(url_send, {'contenido': 'Segundo mensaje seguido'})
+        self.assertEqual(r2.status_code, 201)
+        self.assertEqual(MensajeProyecto.objects.filter(proyecto=self.proy_a).count(), 2)
+        self.assertEqual(ArchivoChatProyecto.objects.filter(mensaje__proyecto=self.proy_a).count(), 1)
+
+        # No se crean notificaciones formales por mensajes de chat
+        self.assertEqual(
+            Notificacion.objects.filter(usuario=u_dir_b, tipo=Notificacion.Tipo.CHAT_PROYECTO).count(),
+            0,
+        )
+
+        # 3. Invitado (u_dir_b) ve 2 mensajes sin leer apenas entra al panel y en el resumen del chat
+        self.client.force_login(u_dir_b)
+        resp_panel_b = self.client.get(reverse('panel_ejecutivo'))
+        self.assertEqual(resp_panel_b.context['chats_no_leidos_count'], 2)
+        self.assertEqual(resp_panel_b.context['comunicacion_badge_count'], 2)
+        res_antes = self.client.get(reverse('gestion:api_comunicacion_resumen')).json()
+        self.assertEqual(res_antes['no_leidas_count'], 0)
+        self.assertEqual(res_antes['chats_no_leidos_count'], 2)
+        proy_item = next(p for p in res_antes['proyectos_chat'] if p['id'] == self.proy_a.pk)
+        self.assertTrue(proy_item['tiene_no_leidos'])
+        self.assertEqual(proy_item['mensajes_no_leidos'], 2)
+
+        r_read = self.client.get(url_list + '?marcar_leido=1')
+        self.assertEqual(r_read.status_code, 200)
+        self.assertEqual(len(r_read.json()['mensajes']), 2)
+
+        res_despues = self.client.get(reverse('gestion:api_comunicacion_resumen')).json()
+        self.assertEqual(res_despues['chats_no_leidos_count'], 0)
+        proy_item_desp = next(p for p in res_despues['proyectos_chat'] if p['id'] == self.proy_a.pk)
+        self.assertFalse(proy_item_desp['tiene_no_leidos'])
+
+        self.assertContains(self.client.get(reverse('gestion:proyecto_detail', kwargs={'pk': self.proy_a.pk})), 'chatProyectoFab')
+        self.assertContains(self.client.get(reverse('tarea_seguimiento', kwargs={'pk': t_colab.pk})), 'chatProyectoFab')
+
+    def test_proyecto_finalizado_bloqueado_para_operativos_con_excepcion_superior(self):
+        from gestion.forms import TareaForm
+
+        proy_cerrado = Proyecto.objects.create(
+            eje=self.eje,
+            nombre='Proyecto Cerrado Opcion 2',
+            secretaria_responsable=self.area_a,
+            estado=Proyecto.Estado.FINALIZADO,
+            creado_por=self.u_sec,
+        )
+        t_cerrada = Tarea.objects.create(
+            proyecto=proy_cerrado,
+            titulo='Tarea En Proyecto Cerrado',
+            area_principal=self.area_a,
+            direccion=self.dir_a,
+            estado=Tarea.ESTADO_EN_EJECUCION,
+        )
+
+        # 1. Roles operativos (SECRETARIA / DIRECCION) no pueden editar proyecto, ampliar ni editar/seguir tareas
+        for u_op in (self.u_sec, self.u_dir):
+            self.assertFalse(puede(u_op, 'editar_proyecto', proy_cerrado))
+            self.assertFalse(puede(u_op, 'editar_tarea', t_cerrada))
+            self.assertFalse(puede(u_op, 'actualizar_seguimiento_tarea', t_cerrada))
+
+        self.client.force_login(self.u_sec)
+        self.assertEqual(self.client.get(reverse('gestion:proyecto_update', kwargs={'pk': proy_cerrado.pk})).status_code, 403)
+        self.assertEqual(self.client.get(reverse('gestion:ampliacion_create', kwargs={'proyecto_pk': proy_cerrado.pk})).status_code, 403)
+        self.assertEqual(self.client.get(reverse('tarea_editar', kwargs={'pk': t_cerrada.pk})).status_code, 403)
+
+        # Tampoco pueden crear nuevas tareas en un proyecto Finalizado
+        form_nueva = TareaForm(usuario=self.u_sec, data={
+            'proyecto': proy_cerrado.pk,
+            'titulo': 'Intento Nueva Tarea',
+            'area_principal': self.area_a.pk,
+            'estado': Tarea.ESTADO_PENDIENTE,
+            'prioridad': 'MEDIA',
+            'modalidad_beneficiarios': Tarea.MODALIDAD_VIVIENDAS,
+            'viviendas_directas': 5,
+            'fecha_limite': (date.today() + timedelta(days=5)).isoformat(),
+        })
+        self.assertFalse(form_nueva.is_valid())
+        self.assertIn('proyecto', form_nueva.errors)
+
+        # 2. Excepción superior: INTENDENCIA y ASESORIA sí conservan acceso
+        for u_sup in (self.u_int, self.u_ase):
+            self.assertTrue(puede(u_sup, 'editar_proyecto', proy_cerrado))
+            self.assertTrue(puede(u_sup, 'editar_tarea', t_cerrada))
+            self.assertTrue(puede(u_sup, 'actualizar_seguimiento_tarea', t_cerrada))
+
+    def test_centro_comunicacion_global_unificado(self):
+        from gestion.models import MensajeProyecto
+
+        url_resumen = reverse('gestion:api_comunicacion_resumen')
+
+        # 1. PUBLICO no accede a la API ni ve la burbuja flotante en Estadísticas
+        self.client.force_login(self.u_pub)
+        self.assertEqual(self.client.get(url_resumen).status_code, 403)
+        resp_est_pub = self.client.get(reverse('gestion:estadisticas_dashboard'))
+        self.assertEqual(resp_est_pub.status_code, 200)
+        self.assertNotContains(resp_est_pub, 'id="chatProyectoFab"')
+
+        # 2. Usuario operativo ve la burbuja global en distintos módulos (Panel, Tareas, Estadísticas)
+        Notificacion.objects.create(
+            usuario=self.u_dir,
+            tipo=Notificacion.Tipo.SEGUIMIENTO,
+            titulo='Aviso de prueba',
+            mensaje='Detalle del aviso',
+            url_destino=reverse('tareas_lista'),
+        )
+        MensajeProyecto.objects.create(
+            proyecto=self.proy_a,
+            autor=self.u_sec,
+            contenido='Hola equipo en chat global',
+        )
+
+        self.client.force_login(self.u_dir)
+        for url_mod in (
+            reverse('panel_ejecutivo'),
+            reverse('tareas_lista'),
+            reverse('gestion:estadisticas_dashboard'),
+        ):
+            r = self.client.get(url_mod)
+            self.assertEqual(r.status_code, 200)
+            self.assertContains(r, 'id="chatProyectoFab"')
+
+        # 3. API unificada devuelve notificaciones + proyectos con chat y permite marcar leída
+        resp_api = self.client.get(url_resumen)
+        self.assertEqual(resp_api.status_code, 200)
+        data = resp_api.json()
+        self.assertEqual(data['no_leidas_count'], 1)
+        self.assertEqual(len(data['notificaciones']), 1)
+        self.assertTrue(any(p['id'] == self.proy_a.pk for p in data['proyectos_chat']))
+
+        notif_id = data['notificaciones'][0]['id']
+        resp_leida = self.client.post(reverse('gestion:api_notificacion_leida', kwargs={'pk': notif_id}))
+        self.assertEqual(resp_leida.status_code, 200)
+        self.assertEqual(resp_leida.json()['no_leidas_count'], 0)
+
+    def test_notificar_nuevos_colaboradores_en_edicion(self):
+        dir_b2 = Direccion.objects.create(area=self.area_b, nombre='Dir B Nueva Edicion')
+        u_dir_b2 = User.objects.create_user('edit.dir_b2', password='Password123!')
+        PerfilUsuario.objects.create(
+            user=u_dir_b2, rol=PerfilUsuario.Rol.DIRECCION, secretaria=self.area_b, direccion=dir_b2
+        )
+
+        # 1. Al editar Proyecto agregando una dirección interviniente, solo esa nueva área recibe notificación
+        self.proy_a.direcciones_intervinientes.add(self.dir_a)
+        self.client.force_login(self.u_ase)
+        notifs_dir_a_antes = Notificacion.objects.filter(usuario=self.u_dir).count()
+        resp_p = self.client.post(
+            reverse('gestion:proyecto_update', kwargs={'pk': self.proy_a.pk}),
+            data={
+                'eje': self.eje.pk,
+                'secretaria_responsable': self.area_a.pk,
+                'nombre': self.proy_a.nombre,
+                'estado': self.proy_a.estado,
+                'fecha_programada': (date.today() + timedelta(days=15)).isoformat(),
+                'direcciones_intervinientes': [self.dir_a.pk, dir_b2.pk],
+                'monto_base': '0',
+                'monto_financiamiento_propio': '0',
+                'monto_financiamiento_mixto': '0',
+                'monto_financiamiento_provincial': '0',
+            },
+        )
+        self.assertEqual(resp_p.status_code, 302)
+        self.assertEqual(Notificacion.objects.filter(usuario=self.u_dir).count(), notifs_dir_a_antes)
+        self.assertEqual(
+            Notificacion.objects.filter(usuario=u_dir_b2, tipo=Notificacion.Tipo.PROYECTO_PLANIFICADO).count(),
+            1,
+        )
+
+        # 2. Al editar Tarea agregando colaborador invitado, el nuevo colaborador recibe notificación y los previos no duplican
+        tarea_edit = Tarea.objects.create(
+            proyecto=self.proy_a,
+            titulo='Tarea Para Agregar Colab',
+            area_principal=self.area_a,
+            direccion=self.dir_a,
+            estado=Tarea.ESTADO_PENDIENTE,
+            fecha_limite=(date.today() + timedelta(days=5)),
+        )
+        notifs_dir_a_antes_t = Notificacion.objects.filter(usuario=self.u_dir).count()
+        resp_t = self.client.post(
+            reverse('tarea_editar', kwargs={'pk': tarea_edit.pk}),
+            data={
+                'proyecto': self.proy_a.pk,
+                'titulo': tarea_edit.titulo,
+                'area_principal': self.area_a.pk,
+                'direccion': self.dir_a.pk,
+                'estado': Tarea.ESTADO_PENDIENTE,
+                'prioridad': 'MEDIA',
+                'modalidad_beneficiarios': Tarea.MODALIDAD_SIN_DATO,
+                'fecha_limite': (date.today() + timedelta(days=5)).isoformat(),
+                'es_otra': 'on',
+                'direcciones_invitadas': [dir_b2.pk],
+                'presupuesto_oficial': '0',
+                'monto_adjudicado': '0',
+                'redeterminaciones': '0',
+                'ampliaciones': '0',
+            },
+        )
+        self.assertEqual(resp_t.status_code, 302)
+        self.assertEqual(Notificacion.objects.filter(usuario=self.u_dir).count(), notifs_dir_a_antes_t)
+        self.assertEqual(
+            Notificacion.objects.filter(usuario=u_dir_b2, tipo=Notificacion.Tipo.TAREA_PENDIENTE).count(),
+            1,
+        )
+
+    def test_seguimiento_100_porciento_y_choices_prioridad(self):
+        from decimal import Decimal
+        from gestion.forms import SeguimientoRapidoForm
+
+        # 1. Tarea NO prioritaria: no debe ofrecer PARA_VALIDAR y al 100% obliga a FINALIZADA
+        t_no_prio = Tarea.objects.create(
+            proyecto=self.proy_a,
+            titulo='Tarea No Prio 100',
+            area_principal=self.area_a,
+            direccion=self.dir_a,
+            estado=Tarea.ESTADO_EN_EJECUCION,
+            prioritario_intendencia=False,
+            monto_adjudicado=Decimal('1000.00'),
+        )
+        form_np = SeguimientoRapidoForm(instance=t_no_prio, usuario=self.u_dir)
+        choices_np = dict(form_np.fields['estado'].choices)
+        self.assertNotIn(Tarea.ESTADO_PARA_VALIDAR, choices_np)
+        self.assertIn(Tarea.ESTADO_FINALIZADA, choices_np)
+
+        form_np_err = SeguimientoRapidoForm(instance=t_no_prio, usuario=self.u_dir, data={
+            'estado': Tarea.ESTADO_EN_EJECUCION,
+            'porcentaje_general': '100',
+            'porcentaje_fisico': '100',
+            'monto_devengado': '1000',
+            'monto_pagado': '1000',
+            'pagos_en_tramite': '0',
+            'mensaje': 'Intento 100% en ejecucion',
+        })
+        self.assertFalse(form_np_err.is_valid())
+        self.assertIn('estado', form_np_err.errors)
+
+        form_np_ok = SeguimientoRapidoForm(instance=t_no_prio, usuario=self.u_dir, data={
+            'estado': Tarea.ESTADO_FINALIZADA,
+            'porcentaje_general': '100',
+            'porcentaje_fisico': '100',
+            'monto_devengado': '1000',
+            'monto_pagado': '1000',
+            'pagos_en_tramite': '0',
+            'mensaje': 'Finalizada al 100%',
+        })
+        self.assertTrue(form_np_ok.is_valid(), form_np_ok.errors)
+
+        # 2. Tarea SI prioritaria: no debe ofrecer FINALIZADA a operativos y al 100% obliga a PARA_VALIDAR
+        t_prio = Tarea.objects.create(
+            proyecto=self.proy_a,
+            titulo='Tarea Prio 100',
+            area_principal=self.area_a,
+            direccion=self.dir_a,
+            estado=Tarea.ESTADO_EN_EJECUCION,
+            prioritario_intendencia=True,
+            monto_adjudicado=Decimal('1000.00'),
+        )
+        form_p = SeguimientoRapidoForm(instance=t_prio, usuario=self.u_dir)
+        choices_p = dict(form_p.fields['estado'].choices)
+        self.assertIn(Tarea.ESTADO_PARA_VALIDAR, choices_p)
+        self.assertNotIn(Tarea.ESTADO_FINALIZADA, choices_p)
+
+        form_p_err = SeguimientoRapidoForm(instance=t_prio, usuario=self.u_dir, data={
+            'estado': Tarea.ESTADO_EN_EJECUCION,
+            'porcentaje_general': '100',
+            'porcentaje_fisico': '100',
+            'monto_devengado': '1000',
+            'monto_pagado': '1000',
+            'pagos_en_tramite': '0',
+            'mensaje': 'Intento 100% en ejecucion prioritaria',
+        })
+        self.assertFalse(form_p_err.is_valid())
+        self.assertIn('estado', form_p_err.errors)
+
+        form_p_ok = SeguimientoRapidoForm(instance=t_prio, usuario=self.u_dir, data={
+            'estado': Tarea.ESTADO_PARA_VALIDAR,
+            'porcentaje_general': '100',
+            'porcentaje_fisico': '100',
+            'monto_devengado': '1000',
+            'monto_pagado': '1000',
+            'pagos_en_tramite': '0',
+            'mensaje': 'Enviada a validar al 100%',
+        })
+        self.assertTrue(form_p_ok.is_valid(), form_p_ok.errors)
+
+    def test_estadisticas_cumplimiento_desglosado_propias_y_compartidas(self):
+        dir_b3 = Direccion.objects.create(area=self.area_b, nombre='Dir B Stats')
+        # Tarea propia en area_a finalizada (100%)
+        Tarea.objects.create(
+            proyecto=self.proy_a,
+            titulo='Tarea Propia Finalizada',
+            area_principal=self.area_a,
+            direccion=self.dir_a,
+            estado=Tarea.ESTADO_FINALIZADA,
+        )
+        # Tarea compartida donde dir_a es invitada pero está en ejecución (0% cumplimiento)
+        t_comp = Tarea.objects.create(
+            proyecto=self.proy_a,
+            titulo='Tarea Compartida En Ejecucion',
+            area_principal=self.area_b,
+            direccion=dir_b3,
+            estado=Tarea.ESTADO_EN_EJECUCION,
+            es_otra=True,
+        )
+        t_comp.direcciones_invitadas.add(self.dir_a)
+
+        self.client.force_login(self.u_dir)
+        resp = self.client.get(reverse('gestion:estadisticas_dashboard'))
+        self.assertEqual(resp.status_code, 200)
+        fila = resp.context['matriz_areas'][0]
+        # self.tarea_a (PENDIENTE en setUp) + 'Tarea Propia Finalizada' => 50.0% propias; 0.0% compartidas
+        self.assertEqual(fila['cumpl_propias']['porcentaje_cumplimiento'], 50.0)
+        self.assertEqual(fila['cumpl_compartidas']['porcentaje_cumplimiento'], 0.0)
+        self.assertEqual(resp.context['resumen_cumplimiento']['propio_pct'], 50.0)
+        self.assertEqual(resp.context['resumen_cumplimiento']['comp_pct'], 0.0)
+        self.assertContains(resp, 'Cumpl. Propio')
+        self.assertContains(resp, 'Cumpl. Compartidas')
+        self.assertContains(resp, 'Cumpl. Supervisión')
+        self.assertContains(resp, 'Cumpl. General')

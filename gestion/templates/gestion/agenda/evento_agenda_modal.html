@@ -7,7 +7,7 @@
 <header>
     <div>
         <h2>{% if form.instance.pk %}Editar Evento: {{ form.instance.titulo }}{% else %}Nuevo Evento de Agenda{% endif %}</h2>
-        <p>Administración de Agenda por Asesoría Técnica</p>
+        <p>{% if form.puede_convocar_roles %}Programación de evento institucional (con o sin proyecto vinculado){% else %}Carga de evento personal en tu agenda{% endif %}</p>
     </div>
     <div class="actions">
         <a href="{% url 'gestion:agenda_calendar' %}" class="btn alt">
@@ -25,11 +25,13 @@
         </div>
         {% endif %}
 
-        <div class="grid2">
+        <div class="{% if form.puede_convocar_roles %}grid2{% endif %}">
+            {% if form.puede_convocar_roles %}
             <div class="field">
-                <label for="id_proyecto">Proyecto Vinculado <span class="req-star">*</span></label>
+                <label for="id_proyecto">Proyecto Vinculado <small class="muted">(opcional)</small></label>
                 {{ form.proyecto }}
             </div>
+            {% endif %}
             <div class="field">
                 <label for="id_estado">Estado <span class="req-star">*</span></label>
                 {{ form.estado }}
@@ -57,6 +59,7 @@
             </div>
         </div>
 
+        {% if form.puede_convocar_roles %}
         <div class="field">
             <label class="priority-toggle">
                 {{ form.requiere_intendente }}
@@ -70,10 +73,15 @@
                 {{ form.requiere_secretarios }}
             </div>
             <div class="field">
-                <label for="id_requiere_directores">Directores Requeridos</label>
+                <label for="id_requiere_directores">Directores / Subdirecciones Requeridos</label>
                 {{ form.requiere_directores }}
             </div>
         </div>
+        {% else %}
+        <div style="padding: 10px 14px; border-radius: 10px; background: #f0fdf4; border: 1px solid #bbf7d0; color: #166534; font-size: 12.5px; margin-top: 8px;">
+            <i class="fa-solid fa-calendar-check fa-fw"></i> Este evento se registrará en tu agenda personal.
+        </div>
+        {% endif %}
 
         <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
             <a href="{% url 'gestion:agenda_calendar' %}" class="btn alt">Cancelar</a>

@@ -546,13 +546,13 @@ def queryset_eventos_visibles(user):
         return qs
 
     if rol == PerfilUsuario.Rol.INTENDENCIA:
-        return qs.filter(requiere_intendente=True)
+        return qs.filter(Q(requiere_intendente=True) | Q(creado_por=user)).distinct()
 
     if rol == PerfilUsuario.Rol.SECRETARIA:
-        return qs.filter(requiere_secretarios=user).distinct()
+        return qs.filter(Q(requiere_secretarios=user) | Q(creado_por=user)).distinct()
 
     if rol in (PerfilUsuario.Rol.DIRECCION, PerfilUsuario.Rol.SUBDIRECCION):
-        return qs.filter(requiere_directores=user).distinct()
+        return qs.filter(Q(requiere_directores=user) | Q(creado_por=user)).distinct()
 
     return qs.none()
 
@@ -619,6 +619,8 @@ def puede(user, accion: str, objeto=None) -> bool:
     if accion == 'editar_proyecto':
         if rol in ROLES_SUPERIORES:
             return True
+        if objeto is not None and objeto.estado == Proyecto.Estado.FINALIZADO:
+            return False
         if rol == PerfilUsuario.Rol.SECRETARIA and objeto is not None:
             return bool(sec and objeto.secretaria_responsable_id == sec.pk)
         if rol in (PerfilUsuario.Rol.DIRECCION, PerfilUsuario.Rol.SUBDIRECCION) and objeto is not None:
@@ -698,6 +700,8 @@ def puede(user, accion: str, objeto=None) -> bool:
             return True
         if objeto is None:
             return False
+        if objeto.proyecto_id and objeto.proyecto.estado == Proyecto.Estado.FINALIZADO:
+            return False
         if rol == PerfilUsuario.Rol.SECRETARIA:
             # SECRETARIA no puede editar tareas es_otra de otra secretaría (solo verlas)
             return _es_dueno_tarea_secretaria(sec, objeto)
@@ -709,6 +713,8 @@ def puede(user, accion: str, objeto=None) -> bool:
         if rol in ROLES_SUPERIORES:
             return True
         if objeto is None:
+            return False
+        if objeto.proyecto_id and objeto.proyecto.estado == Proyecto.Estado.FINALIZADO:
             return False
         if rol == PerfilUsuario.Rol.SECRETARIA:
             return _es_dueno_tarea_secretaria(sec, objeto) or _es_invitado_es_otra_secretaria(sec, objeto)
@@ -753,10 +759,20 @@ def puede(user, accion: str, objeto=None) -> bool:
         return rol is not None
 
     if accion == 'gestionar_agenda':
-        return rol in (PerfilUsuario.Rol.ASESORIA, PerfilUsuario.Rol.DEV)
+        return rol in (PerfilUsuario.Rol.ASESORIA, PerfilUsuario.Rol.DEV, PerfilUsuario.Rol.INTENDENCIA)
+
+    if accion == 'crear_evento_agenda':
+        return rol is not None and rol != PerfilUsuario.Rol.PUBLICO
+
+    if accion == 'editar_evento_agenda':
+        if rol in (PerfilUsuario.Rol.ASESORIA, PerfilUsuario.Rol.DEV):
+            return True
+        if rol != PerfilUsuario.Rol.PUBLICO and objeto is not None:
+            return objeto.creado_por_id == user.pk
+        return False
 
     if accion == 'ver_agenda':
-        return rol != PerfilUsuario.Rol.PUBLICO
+        return rol is not None and rol != PerfilUsuario.Rol.PUBLICO
 
     return False
 
@@ -911,6 +927,94 @@ def usuarios_responsables_proyecto(proyecto: Proyecto):
     )
 
 
+def puede_participar_chat_proyecto(user, proyecto: Proyecto) -> bool:
+    """
+    Habilita el chat interno de un proyecto a integrantes, invitados en tareas del proyecto
+    y roles superiores (DEV, INTENDENCIA, ASESORIA). Excluye PUBLICO y áreas ajenas.
+    """
+    rol = get_rol(user)
+    if rol is None or rol == PerfilUsuario.Rol.PUBLICO or proyecto is None:
+        return False
+    if rol in (PerfilUsuario.Rol.DEV, PerfilUsuario.Rol.INTENDENCIA, PerfilUsuario.Rol.ASESORIA):
+        return True
+    return queryset_proyectos_visibles(user).filter(pk=proyecto.pk).exists()
+
+
+def usuarios_participantes_chat_proyecto(proyecto: Proyecto):
+    """
+    Devuelve todos los usuarios activos que participan del proyecto (responsables,
+    intervinientes, invitados en tareas y conducción: Intendencia / Asesoría).
+    """
+    if not proyecto or not proyecto.pk:
+        return []
+
+    dir_ids = set(proyecto.direcciones_intervinientes.values_list('pk', flat=True))
+    sec_ids = set()
+    if proyecto.secretaria_responsable_id:
+        sec_ids.add(proyecto.secretaria_responsable_id)
+    sec_ids.update(proyecto.direcciones_intervinientes.values_list('area_id', flat=True))
+
+    for t in proyecto.tareas.filter(archivado=False).prefetch_related('direcciones_invitadas', 'areas_intervinientes'):
+        if t.area_principal_id:
+            sec_ids.add(t.area_principal_id)
+        if t.direccion_id:
+            dir_ids.add(t.direccion_id)
+        sec_ids.update(t.areas_intervinientes.values_list('pk', flat=True))
+        for d in t.direcciones_invitadas.all():
+            dir_ids.add(d.pk)
+            if d.area_id:
+                sec_ids.add(d.area_id)
+
+    # Incluir direcciones padre de subdirecciones participantes
+    if dir_ids:
+        padres = Direccion.objects.filter(pk__in=dir_ids, padre_id__isnull=False).values_list('padre_id', flat=True)
+        dir_ids.update(padres)
+
+    filtros = Q(perfil__rol__in=[PerfilUsuario.Rol.INTENDENCIA, PerfilUsuario.Rol.ASESORIA])
+    if dir_ids:
+        filtros |= Q(perfil__direccion_id__in=dir_ids)
+    if sec_ids:
+        filtros |= (
+            Q(perfil__rol=PerfilUsuario.Rol.SECRETARIA, perfil__secretaria_id__in=sec_ids)
+            | Q(perfil__rol=PerfilUsuario.Rol.SECRETARIA, perfil__area_id__in=sec_ids)
+        )
+
+    return list(User.objects.filter(is_active=True, perfil__activo=True).filter(filtros).distinct())
+
+
+def notificar_chat_proyecto_agrupado(proyecto: Proyecto, autor, resumen_msg: str):
+    """
+    Opción A: Notifica nuevos mensajes del chat agrupados por proyecto.
+    Si el usuario ya tiene una notificación CHAT_PROYECTO sin leer para ese proyecto,
+    evita generar alertas repetidas hasta que la lea.
+    """
+    from django.urls import reverse
+    url_dest = reverse('gestion:proyecto_detail', kwargs={'pk': proyecto.pk})
+    receptores = usuarios_participantes_chat_proyecto(proyecto)
+    autor_nom = autor.get_full_name() or autor.username
+    texto = (resumen_msg or '').strip() or 'Adjuntó un archivo en el chat.'
+
+    for u in receptores:
+        if autor and u.pk == autor.pk:
+            continue
+        ya_pendiente = Notificacion.objects.filter(
+            usuario=u,
+            tipo=Notificacion.Tipo.CHAT_PROYECTO,
+            url_destino=url_dest,
+            leida=False,
+            archivada=False,
+        ).exists()
+        if ya_pendiente:
+            continue
+        Notificacion.objects.create(
+            usuario=u,
+            tipo=Notificacion.Tipo.CHAT_PROYECTO,
+            titulo=f"Nuevo mensaje en chat: {proyecto.nombre}",
+            mensaje=f"{autor_nom}: {texto[:150]}",
+            url_destino=url_dest,
+        )
+
+
 def notificar_usuarios(usuarios, tipo: str, titulo: str, mensaje: str, url_destino: str = '', excluir_user=None):
     """Crea notificaciones persistentes evitando duplicados por usuario."""
     vistos = set()
@@ -1018,16 +1122,38 @@ def permisos_context(request) -> Dict[str, Any]:
     proyectos_alerta_count = 0
     tareas_alerta_count = 0
     notificaciones_no_leidas_count = 0
+    chats_no_leidos_count = 0
     if rol and rol != PerfilUsuario.Rol.PUBLICO:
-        proyectos_alerta_count = queryset_proyectos_visibles(user).filter(
+        from .models import MensajeProyecto, LecturaChatProyecto
+        proyectos_vis = queryset_proyectos_visibles(user)
+        proyectos_alerta_count = proyectos_vis.filter(
             estado=Proyecto.Estado.PLANIFICADO
         ).count()
         tareas_alerta_count = queryset_tareas_visibles(user).filter(
             estado=Tarea.ESTADO_PENDIENTE
         ).count()
-        notificaciones_no_leidas_count = Notificacion.objects.filter(
-            usuario=user, leida=False
-        ).count()
+        notificaciones_no_leidas_count = (
+            Notificacion.objects
+            .filter(usuario=user, archivada=False, leida=False)
+            .exclude(tipo=Notificacion.Tipo.CHAT_PROYECTO)
+            .count()
+        )
+        proy_ids = list(proyectos_vis.values_list('pk', flat=True))
+        if proy_ids:
+            lecturas_map = dict(
+                LecturaChatProyecto.objects.filter(
+                    usuario=user,
+                    proyecto_id__in=proy_ids,
+                ).values_list('proyecto_id', 'ultimo_mensaje_id')
+            )
+            for msg_id, pid in (
+                MensajeProyecto.objects
+                .filter(proyecto_id__in=proy_ids)
+                .exclude(autor=user)
+                .values_list('pk', 'proyecto_id')
+            ):
+                if msg_id > lecturas_map.get(pid, 0):
+                    chats_no_leidos_count += 1
 
     sec = _get_secretaria_usuario(user) if rol else None
     return {
@@ -1036,6 +1162,8 @@ def permisos_context(request) -> Dict[str, Any]:
         'proyectos_alerta_count': proyectos_alerta_count,
         'tareas_alerta_count': tareas_alerta_count,
         'notificaciones_no_leidas_count': notificaciones_no_leidas_count,
+        'chats_no_leidos_count': chats_no_leidos_count,
+        'comunicacion_badge_count': notificaciones_no_leidas_count + chats_no_leidos_count,
         'puede_ver_todo': puede(user, 'ver_todo') if rol else False,
         'puede_ver_datos_respaldo': puede(user, 'ver_datos_respaldo') if rol else False,
         'puede_gestionar_agenda': puede(user, 'gestionar_agenda') if rol else False,

@@ -1,0 +1,854 @@
+{% if user.is_authenticated and not es_publico %}
+<style>
+    .chat-fab-btn {
+        position: fixed;
+        right: 24px;
+        bottom: 24px;
+        z-index: 1150;
+        background: linear-gradient(135deg, #0C3613 0%, #338c33 100%);
+        color: #ffffff;
+        border: 0;
+        border-radius: 999px;
+        padding: 12px 18px;
+        font-size: 13.5px;
+        font-weight: 700;
+        display: inline-flex;
+        align-items: center;
+        gap: 9px;
+        box-shadow: 0 10px 28px rgba(12, 54, 19, 0.32);
+        cursor: pointer;
+        transition: transform 0.16s ease, box-shadow 0.16s ease;
+    }
+    .chat-fab-btn:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 14px 32px rgba(12, 54, 19, 0.4);
+    }
+    .chat-fab-badge {
+        background: #facc15;
+        color: #0f172a;
+        border-radius: 999px;
+        padding: 1px 7px;
+        font-size: 11px;
+        font-weight: 800;
+    }
+    .chat-drawer {
+        display: none;
+        position: fixed;
+        right: 24px;
+        bottom: 84px;
+        z-index: 1160;
+        width: 420px;
+        max-width: calc(100vw - 24px);
+        height: 580px;
+        max-height: calc(100vh - 110px);
+        background: #ffffff;
+        border: 1px solid #cbd5e1;
+        border-radius: 16px;
+        box-shadow: 0 22px 52px rgba(15, 23, 42, 0.25);
+        flex-direction: column;
+        overflow: hidden;
+    }
+    .chat-drawer.is-open {
+        display: flex;
+    }
+    .chat-drawer-header {
+        background: linear-gradient(165deg, #0C3613 0%, #08260d 100%);
+        color: #ffffff;
+        padding: 13px 16px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+        flex-shrink: 0;
+    }
+    .chat-header-left {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        min-width: 0;
+        flex: 1;
+    }
+    .chat-back-btn {
+        background: rgba(255, 255, 255, 0.16);
+        border: 0;
+        color: #ffffff;
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+        cursor: pointer;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+    }
+    .chat-back-btn:hover {
+        background: rgba(255, 255, 255, 0.28);
+    }
+    .chat-hub-body {
+        flex: 1;
+        overflow-y: auto;
+        background: #f8fafc;
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+    }
+    .chat-context-banner {
+        background: #ecfdf5;
+        border: 1px solid #86efac;
+        border-radius: 12px;
+        padding: 10px 12px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+    }
+    .chat-context-btn {
+        background: #338c33;
+        color: #ffffff;
+        border: 0;
+        border-radius: 8px;
+        padding: 6px 10px;
+        font-size: 11.5px;
+        font-weight: 700;
+        cursor: pointer;
+        white-space: nowrap;
+        flex-shrink: 0;
+    }
+    .chat-hub-section {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        overflow: hidden;
+    }
+    .chat-hub-section-head {
+        padding: 9px 12px;
+        background: #f1f5f9;
+        border-bottom: 1px solid #e2e8f0;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 12px;
+        font-weight: 800;
+        color: #0f172a;
+    }
+    .chat-hub-list {
+        max-height: 210px;
+        overflow-y: auto;
+        divide-y: 1px solid #f1f5f9;
+    }
+    .chat-notif-item {
+        display: block;
+        padding: 9px 12px;
+        border-bottom: 1px solid #f1f5f9;
+        text-decoration: none;
+        color: #0f172a;
+        transition: background 0.12s;
+        cursor: pointer;
+    }
+    .chat-notif-item:last-child {
+        border-bottom: 0;
+    }
+    .chat-notif-item:hover {
+        background: #f8fafc;
+    }
+    .chat-notif-item.unread {
+        background: #f0fdf4;
+        border-left: 3px solid #338c33;
+    }
+    .chat-proj-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 9px 12px;
+        border-bottom: 1px solid #f1f5f9;
+        cursor: pointer;
+        transition: background 0.12s;
+    }
+    .chat-proj-item:last-child {
+        border-bottom: 0;
+    }
+    .chat-proj-item:hover {
+        background: #f8fafc;
+    }
+    .chat-proj-dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 999px;
+        flex-shrink: 0;
+    }
+    .chat-search-box {
+        padding: 8px 10px;
+        border-bottom: 1px solid #f1f5f9;
+        background: #ffffff;
+    }
+    .chat-search-input {
+        width: 100%;
+        border: 1px solid #cbd5e1;
+        border-radius: 8px;
+        padding: 6px 10px;
+        font-size: 12px;
+        outline: none;
+    }
+    .chat-search-input:focus {
+        border-color: #338c33;
+    }
+    .chat-thread-wrap {
+        display: none;
+        flex: 1;
+        flex-direction: column;
+        min-height: 0;
+    }
+    .chat-drawer-messages {
+        flex: 1;
+        overflow-y: auto;
+        padding: 14px;
+        background: #f8fafc;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+    .chat-bubble {
+        max-width: 85%;
+        padding: 9px 12px;
+        border-radius: 12px;
+        font-size: 12.5px;
+        line-height: 1.45;
+        word-break: break-word;
+    }
+    .chat-bubble.mine {
+        align-self: flex-end;
+        background: #338c33;
+        color: #ffffff;
+        border-bottom-right-radius: 3px;
+    }
+    .chat-bubble.theirs {
+        align-self: flex-start;
+        background: #ffffff;
+        color: #0f172a;
+        border: 1px solid #e2e8f0;
+        border-bottom-left-radius: 3px;
+    }
+    .chat-meta {
+        font-size: 10.5px;
+        margin-bottom: 4px;
+        opacity: 0.85;
+    }
+    .chat-attachments {
+        margin-top: 7px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+    }
+    .chat-att-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 8px;
+        border-radius: 8px;
+        font-size: 11.5px;
+        text-decoration: none;
+        background: rgba(15, 23, 42, 0.08);
+        color: inherit;
+    }
+    .chat-bubble.mine .chat-att-link {
+        background: rgba(255, 255, 255, 0.18);
+        color: #ffffff;
+    }
+    .chat-drawer-footer {
+        border-top: 1px solid #e2e8f0;
+        padding: 10px 12px;
+        background: #ffffff;
+        flex-shrink: 0;
+    }
+    .chat-files-preview {
+        display: none;
+        flex-wrap: wrap;
+        gap: 5px;
+        margin-bottom: 7px;
+    }
+    .chat-file-pill {
+        font-size: 11px;
+        background: #ecfdf5;
+        color: #065f46;
+        border: 1px solid #a7f3d0;
+        border-radius: 999px;
+        padding: 2px 8px;
+    }
+    .chat-input-row {
+        display: flex;
+        align-items: flex-end;
+        gap: 7px;
+    }
+    .chat-textarea {
+        flex: 1;
+        resize: none;
+        border: 1px solid #cbd5e1;
+        border-radius: 10px;
+        padding: 8px 10px;
+        font-size: 12.5px;
+        min-height: 38px;
+        max-height: 92px;
+        font-family: inherit;
+    }
+    .chat-icon-btn {
+        width: 38px;
+        height: 38px;
+        border-radius: 10px;
+        border: 1px solid #cbd5e1;
+        background: #f8fafc;
+        color: #334155;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+    }
+    .chat-send-btn {
+        width: 38px;
+        height: 38px;
+        border-radius: 10px;
+        border: 0;
+        background: #338c33;
+        color: #ffffff;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+    }
+    @media (max-width: 640px) {
+        .chat-fab-btn {
+            right: 14px;
+            bottom: 14px;
+            padding: 10px 14px;
+            font-size: 12.5px;
+            gap: 7px;
+        }
+        .chat-drawer {
+            left: 10px;
+            right: 10px;
+            bottom: 64px;
+            width: auto;
+            max-width: none;
+            height: calc(100vh - 82px);
+            height: calc(100dvh - 82px);
+            max-height: none;
+            border-radius: 14px;
+        }
+        .chat-context-banner {
+            flex-wrap: wrap;
+        }
+        .chat-bubble {
+            max-width: 90%;
+        }
+    }
+</style>
+
+<button type="button" id="chatProyectoFab" class="chat-fab-btn"
+        data-resumen-url="{% url 'gestion:api_comunicacion_resumen' %}"
+        data-notif-leida-tpl="{% url 'gestion:api_notificacion_leida' 0 %}">
+    <i class="fa-solid fa-comments fa-fw"></i>
+    <span>Notificaciones y Chat</span>
+    <span id="chatFabCount" class="chat-fab-badge" {% if not comunicacion_badge_count %}style="display:none;"{% endif %}>
+        {{ comunicacion_badge_count|default:0 }}
+    </span>
+</button>
+
+<div id="chatProyectoDrawer" class="chat-drawer" role="dialog" aria-label="Centro de Notificaciones y Chat de Proyectos">
+    <div class="chat-drawer-header">
+        <div class="chat-header-left">
+            <button type="button" id="chatBackBtn" class="chat-back-btn" title="Volver al resumen">
+                <i class="fa-solid fa-arrow-left"></i>
+            </button>
+            <div style="min-width: 0;">
+                <div id="chatHeaderTitle" style="font-size: 13.5px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                    <i class="fa-solid fa-bell fa-fw" style="color: #86efac;"></i> Centro de Comunicación
+                </div>
+                <div id="chatHeaderSub" style="font-size: 11px; color: rgba(255,255,255,0.78); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                    Avisos recientes y chats de proyectos
+                </div>
+            </div>
+        </div>
+        <button type="button" id="chatDrawerClose" style="background: rgba(255,255,255,0.14); border: 0; color: #fff; width: 28px; height: 28px; border-radius: 50%; cursor: pointer; font-size: 15px; flex-shrink: 0;">
+            &times;
+        </button>
+    </div>
+
+    <!-- Vista Unificada: Notificaciones + Lista de Proyectos -->
+    <div id="chatHubView" class="chat-hub-body">
+        <div id="chatContextBanner" class="chat-context-banner" style="display:none;">
+            <div style="min-width:0;">
+                <div style="font-size: 10.5px; font-weight: 700; color: #166534; text-transform: uppercase;">Proyecto actual</div>
+                <div id="chatContextNombre" style="font-size: 12.5px; font-weight: 700; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"></div>
+            </div>
+            <button type="button" id="chatContextOpenBtn" class="chat-context-btn">
+                <i class="fa-solid fa-comment-dots fa-fw"></i> Abrir chat
+            </button>
+        </div>
+
+        <div class="chat-hub-section">
+            <div id="chatNotifToggle" class="chat-hub-section-head" style="cursor: pointer; user-select: none;">
+                <span style="display:inline-flex; align-items:center; gap:6px;">
+                    <i class="fa-solid fa-bell fa-fw" style="color:#338c33;"></i>
+                    <span>Notificaciones recientes</span>
+                    <span id="chatNotifCountBadge" style="display:none; background:#338c33; color:#fff; border-radius:999px; padding:1px 6px; font-size:10px; font-weight:800;">0</span>
+                </span>
+                <span style="display:inline-flex; align-items:center; gap:10px;">
+                    <a href="{% url 'gestion:notificaciones_lista' %}" onclick="event.stopPropagation();" style="font-size: 11px; font-weight: 700; color: #166534; text-decoration: none;">
+                        Ver todas &rarr;
+                    </a>
+                    <i id="chatNotifChevron" class="fa-solid fa-chevron-down" style="font-size:11px; color:#64748b; transition: transform 0.15s;"></i>
+                </span>
+            </div>
+            <div id="chatNotifList" class="chat-hub-list" style="display:none;">
+                <div style="padding: 14px; text-align: center; font-size: 12px; color: #64748b;">
+                    Cargando notificaciones...
+                </div>
+            </div>
+        </div>
+
+        <div class="chat-hub-section" style="flex:1; display:flex; flex-direction:column; min-height:180px;">
+            <div class="chat-hub-section-head">
+                <span><i class="fa-solid fa-comments fa-fw" style="color:#338c33;"></i> Chats de Proyectos</span>
+                <span id="chatProyTotalBadge" style="font-size:11px; color:#64748b; font-weight:700;"></span>
+            </div>
+            <div class="chat-search-box">
+                <input type="text" id="chatProySearch" class="chat-search-input" placeholder="Buscar proyecto por nombre...">
+            </div>
+            <div id="chatProyList" class="chat-hub-list" style="max-height:none; flex:1;">
+                <div style="padding: 14px; text-align: center; font-size: 12px; color: #64748b;">
+                    Cargando proyectos...
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Vista Hilo de Chat de un Proyecto -->
+    <div id="chatThreadView" class="chat-thread-wrap">
+        <div id="chatMessagesBox" class="chat-drawer-messages">
+            <div id="chatEmptyMsg" class="muted" style="text-align: center; font-size: 12px; margin: auto 0;">
+                Todavía no hay mensajes en este proyecto. ¡Iniciá la conversación!
+            </div>
+        </div>
+
+        <div class="chat-drawer-footer">
+            <div id="chatErrorBox" style="display:none; color:#b91c1c; font-size:11.5px; margin-bottom:6px; font-weight:600;"></div>
+            <div id="chatFilesPreview" class="chat-files-preview"></div>
+            <form id="chatSendForm" enctype="multipart/form-data">
+                {% csrf_token %}
+                <input type="file" id="chatFileInput" name="archivos" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,.mp4,.mov,.xlsx,.docx" style="display:none;">
+                <div class="chat-input-row">
+                    <button type="button" id="chatAttachBtn" class="chat-icon-btn" title="Adjuntar foto, video o documento (máx. 40 MB)">
+                        <i class="fa-solid fa-paperclip"></i>
+                    </button>
+                    <textarea id="chatTextInput" name="contenido" rows="1" class="chat-textarea" placeholder="Escribí un mensaje al equipo..."></textarea>
+                    <button type="submit" id="chatSubmitBtn" class="chat-send-btn" title="Enviar mensaje">
+                        <i class="fa-solid fa-paper-plane"></i>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+(function () {
+    const fab = document.getElementById('chatProyectoFab');
+    const drawer = document.getElementById('chatProyectoDrawer');
+    const closeBtn = document.getElementById('chatDrawerClose');
+    const backBtn = document.getElementById('chatBackBtn');
+    const headerTitle = document.getElementById('chatHeaderTitle');
+    const headerSub = document.getElementById('chatHeaderSub');
+    const hubView = document.getElementById('chatHubView');
+    const threadView = document.getElementById('chatThreadView');
+    const notifList = document.getElementById('chatNotifList');
+    const proyList = document.getElementById('chatProyList');
+    const proySearch = document.getElementById('chatProySearch');
+    const proyTotalBadge = document.getElementById('chatProyTotalBadge');
+    const contextBanner = document.getElementById('chatContextBanner');
+    const contextNombre = document.getElementById('chatContextNombre');
+    const contextOpenBtn = document.getElementById('chatContextOpenBtn');
+
+    const msgBox = document.getElementById('chatMessagesBox');
+    const emptyMsg = document.getElementById('chatEmptyMsg');
+    const countBadge = document.getElementById('chatFabCount');
+    const form = document.getElementById('chatSendForm');
+    const textInput = document.getElementById('chatTextInput');
+    const fileInput = document.getElementById('chatFileInput');
+    const attachBtn = document.getElementById('chatAttachBtn');
+    const filesPreview = document.getElementById('chatFilesPreview');
+    const errorBox = document.getElementById('chatErrorBox');
+    if (!fab || !drawer || !hubView || !threadView || !form) return;
+
+    const resumenUrl = fab.dataset.resumenUrl;
+    const notifLeidaTpl = fab.dataset.notifLeidaTpl;
+
+    let proyectosCache = [];
+    let proyectoActivo = null; // {id, nombre, mensajes_url, enviar_url}
+    let lastId = 0;
+    let pollTimer = null;
+    let hubTimer = null;
+
+    function esc(txt) {
+        return String(txt || '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+    }
+
+    function getCookie(name) {
+        const match = document.cookie.match(new RegExp('(^| )' + name + '=([^;]+)'));
+        return match ? decodeURIComponent(match[2]) : '';
+    }
+
+    function actualizarBadge(count) {
+        if (!countBadge) return;
+        const n = parseInt(count || 0, 10);
+        countBadge.textContent = String(n);
+        countBadge.style.display = n > 0 ? 'inline-block' : 'none';
+    }
+
+    function mostrarVistaHub() {
+        proyectoActivo = null;
+        if (pollTimer) {
+            clearInterval(pollTimer);
+            pollTimer = null;
+        }
+        threadView.style.display = 'none';
+        hubView.style.display = 'flex';
+        backBtn.style.display = 'none';
+        headerTitle.innerHTML = '<i class="fa-solid fa-bell fa-fw" style="color: #86efac;"></i> Centro de Comunicación';
+        headerSub.textContent = 'Avisos recientes y chats de proyectos';
+        cargarResumen();
+    }
+
+    function abrirChatProyecto(proy) {
+        proyectoActivo = proy;
+        lastId = 0;
+        hubView.style.display = 'none';
+        threadView.style.display = 'flex';
+        backBtn.style.display = 'inline-flex';
+        headerTitle.innerHTML = '<i class="fa-solid fa-comments fa-fw" style="color: #86efac;"></i> ' + esc(proy.nombre);
+        headerSub.textContent = proy.secretaria_codigo ? ('Secretaría: ' + proy.secretaria_codigo) : 'Chat interno del proyecto';
+
+        Array.from(msgBox.querySelectorAll('.chat-bubble')).forEach(function (el) { el.remove(); });
+        if (emptyMsg) emptyMsg.style.display = 'block';
+        if (errorBox) errorBox.style.display = 'none';
+
+        cargarMensajes(true);
+        if (pollTimer) clearInterval(pollTimer);
+        pollTimer = setInterval(function () { cargarMensajes(true); }, 5000);
+    }
+
+    function renderNotificaciones(notifs) {
+        if (!notifs || notifs.length === 0) {
+            notifList.innerHTML = '<div style="padding: 14px; text-align: center; font-size: 12px; color: #64748b;">No tenés notificaciones recientes.</div>';
+            return;
+        }
+        notifList.innerHTML = notifs.map(function (n) {
+            return '<div class="chat-notif-item ' + (n.leida ? '' : 'unread') + '" data-notif-id="' + n.id + '" data-notif-url="' + esc(n.url_destino) + '">' +
+                '<div style="display:flex; justify-content:space-between; gap:8px; margin-bottom:2px;">' +
+                    '<span style="font-size:10.5px; font-weight:700; color:#166534;">' + esc(n.tipo_display) + '</span>' +
+                    '<span style="font-size:10.5px; color:#64748b;">' + esc(n.creada_en) + '</span>' +
+                '</div>' +
+                '<div style="font-size:12px; font-weight:700; color:#0f172a;">' + esc(n.titulo) + '</div>' +
+                (n.mensaje ? '<div style="font-size:11.5px; color:#475569; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + esc(n.mensaje) + '</div>' : '') +
+            '</div>';
+        }).join('');
+
+        notifList.querySelectorAll('.chat-notif-item').forEach(function (el) {
+            el.addEventListener('click', function () {
+                const nid = el.dataset.notifId;
+                const dest = el.dataset.notifUrl;
+                const leidaUrl = notifLeidaTpl.replace('/0/', '/' + nid + '/');
+                fetch(leidaUrl, {
+                    method: 'POST',
+                    headers: {
+                        'X-Requested-With': 'XMLHttpRequest',
+                        'X-CSRFToken': getCookie('csrftoken')
+                    }
+                })
+                .then(function (r) { return r.json(); })
+                .then(function (d) {
+                    if (typeof d.no_leidas_count !== 'undefined') actualizarBadge(d.no_leidas_count);
+                    if (dest) {
+                        window.location.href = dest;
+                    } else {
+                        el.classList.remove('unread');
+                    }
+                })
+                .catch(function () {
+                    if (dest) window.location.href = dest;
+                });
+            });
+        });
+    }
+
+    function renderProyectos(filtro) {
+        const q = (filtro || '').trim().toLowerCase();
+        const lista = q
+            ? proyectosCache.filter(function (p) {
+                return p.nombre.toLowerCase().indexOf(q) !== -1 ||
+                    (p.secretaria_codigo || '').toLowerCase().indexOf(q) !== -1;
+            })
+            : proyectosCache;
+
+        if (proyTotalBadge) proyTotalBadge.textContent = lista.length + ' visibles';
+
+        if (lista.length === 0) {
+            proyList.innerHTML = '<div style="padding: 14px; text-align: center; font-size: 12px; color: #64748b;">No hay proyectos para mostrar.</div>';
+            return;
+        }
+
+        proyList.innerHTML = lista.map(function (p) {
+            const sub = p.ultimo_mensaje
+                ? (esc(p.ultimo_autor) + ': ' + esc(p.ultimo_mensaje))
+                : 'Sin mensajes aún · Clic para iniciar';
+            return '<div class="chat-proj-item" data-proy-id="' + p.id + '">' +
+                '<div style="display:flex; align-items:center; gap:9px; min-width:0; flex:1;">' +
+                    '<span class="chat-proj-dot" style="background:' + esc(p.secretaria_color) + ';"></span>' +
+                    '<div style="min-width:0; flex:1;">' +
+                        '<div style="font-size:12.5px; font-weight:700; color:#0f172a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + esc(p.nombre) + '</div>' +
+                        '<div style="font-size:11px; color:#64748b; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + sub + '</div>' +
+                    '</div>' +
+                '</div>' +
+                '<div style="display:flex; flex-direction:column; align-items:flex-end; gap:3px; flex-shrink:0;">' +
+                    (p.ultima_fecha ? '<span style="font-size:10px; color:#94a3b8;">' + esc(p.ultima_fecha) + '</span>' : '') +
+                    (p.tiene_no_leidos
+                        ? '<span style="background:#ef4444; color:#fff; border-radius:999px; padding:1px 6px; font-size:10px; font-weight:800;">' + (p.mensajes_no_leidos || 1) + ' nuevo' + ((p.mensajes_no_leidos || 1) > 1 ? 's' : '') + '</span>'
+                        : (p.total_mensajes > 0 ? '<span style="background:#e2e8f0; color:#334155; border-radius:999px; padding:1px 6px; font-size:10px; font-weight:700;">' + p.total_mensajes + '</span>' : '')) +
+                '</div>' +
+            '</div>';
+        }).join('');
+
+        proyList.querySelectorAll('.chat-proj-item').forEach(function (el) {
+            el.addEventListener('click', function () {
+                const pid = parseInt(el.dataset.proyId, 10);
+                const found = proyectosCache.find(function (x) { return x.id === pid; });
+                if (found) abrirChatProyecto(found);
+            });
+        });
+
+        const ctxEl = document.querySelector('[data-chat-proyecto-activo]');
+        if (ctxEl && contextBanner && contextNombre && contextOpenBtn) {
+            const ctxId = parseInt(ctxEl.getAttribute('data-chat-proyecto-activo'), 10);
+            const matchCtx = proyectosCache.find(function (x) { return x.id === ctxId; });
+            if (matchCtx) {
+                contextNombre.textContent = matchCtx.nombre;
+                contextBanner.style.display = 'flex';
+                contextOpenBtn.onclick = function () { abrirChatProyecto(matchCtx); };
+            } else {
+                contextBanner.style.display = 'none';
+            }
+        }
+    }
+
+    function cargarResumen() {
+        fetch(resumenUrl, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+            .then(function (r) { return r.json(); })
+            .then(function (data) {
+                const nCount = data.no_leidas_count || 0;
+                actualizarBadge(nCount + (data.chats_no_leidos_count || 0));
+                const notifBadge = document.getElementById('chatNotifCountBadge');
+                if (notifBadge) {
+                    notifBadge.textContent = String(nCount);
+                    notifBadge.style.display = nCount > 0 ? 'inline-block' : 'none';
+                }
+                renderNotificaciones(data.notificaciones || []);
+                proyectosCache = data.proyectos_chat || [];
+                renderProyectos(proySearch ? proySearch.value : '');
+            })
+            .catch(function () {});
+    }
+
+    function renderMensaje(m) {
+        if (document.getElementById('chat-msg-' + m.id)) return;
+        if (emptyMsg) emptyMsg.style.display = 'none';
+
+        const div = document.createElement('div');
+        div.id = 'chat-msg-' + m.id;
+        div.className = 'chat-bubble ' + (m.es_mio ? 'mine' : 'theirs');
+        if (!m.es_mio && m.color_sec) {
+            div.style.borderLeft = '3px solid ' + m.color_sec;
+        }
+
+        const subInfo = [m.rol, m.area].filter(Boolean).join(' · ');
+        let html = '<div class="chat-meta"><strong>' + esc(m.autor_nombre) + '</strong>' +
+            (subInfo ? ' <span style="opacity:0.85;">(' + esc(subInfo) + ')</span>' : '') +
+            ' · ' + esc(m.creado_en) + '</div>';
+
+        if (m.contenido) {
+            html += '<div style="white-space:pre-wrap;">' + esc(m.contenido) + '</div>';
+        }
+
+        if (m.archivos && m.archivos.length > 0) {
+            html += '<div class="chat-attachments">';
+            m.archivos.forEach(function (a) {
+                if (a.es_imagen) {
+                    html += '<a href="' + a.url + '" target="_blank" style="display:block;"><img src="' + a.url + '" alt="' + esc(a.nombre) + '" style="max-width:100%;max-height:160px;border-radius:8px;object-fit:cover;"></a>';
+                } else if (a.es_video) {
+                    html += '<video controls style="max-width:100%;max-height:160px;border-radius:8px;"><source src="' + a.url + '"></video>';
+                } else {
+                    html += '<a href="' + a.url + '" target="_blank" class="chat-att-link"><i class="fa-solid fa-file-arrow-down"></i> <span>' + esc(a.nombre) + '</span> <small>(' + a.tamano_mb + ' MB)</small></a>';
+                }
+            });
+            html += '</div>';
+        }
+
+        div.innerHTML = html;
+        msgBox.appendChild(div);
+        if (m.id > lastId) lastId = m.id;
+    }
+
+    function cargarMensajes(marcarLeido) {
+        if (!proyectoActivo) return;
+        const fetchUrl = proyectoActivo.mensajes_url;
+        const sep = fetchUrl.indexOf('?') === -1 ? '?' : '&';
+        let url = fetchUrl + sep + 'desde_id=' + lastId;
+        if (marcarLeido) url += '&marcar_leido=1';
+        fetch(url, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+            .then(function (r) { return r.json(); })
+            .then(function (data) {
+                const list = data.mensajes || [];
+                const estabaAbajo = (msgBox.scrollHeight - msgBox.scrollTop - msgBox.clientHeight) < 80;
+                list.forEach(renderMensaje);
+                if (list.length > 0 && (estabaAbajo || lastId === list[list.length - 1].id)) {
+                    msgBox.scrollTop = msgBox.scrollHeight;
+                }
+            })
+            .catch(function () {});
+    }
+
+    fab.addEventListener('click', function () {
+        const open = drawer.classList.toggle('is-open');
+        if (open) {
+            mostrarVistaHub();
+            if (!hubTimer) {
+                hubTimer = setInterval(function () {
+                    if (!proyectoActivo && drawer.classList.contains('is-open')) {
+                        cargarResumen();
+                    }
+                }, 15000);
+            }
+        } else {
+            if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+            if (hubTimer) { clearInterval(hubTimer); hubTimer = null; }
+        }
+    });
+
+    function cerrarDrawer() {
+        drawer.classList.remove('is-open');
+        if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+        if (hubTimer) { clearInterval(hubTimer); hubTimer = null; }
+    }
+
+    if (closeBtn) {
+        closeBtn.addEventListener('click', cerrarDrawer);
+    }
+
+    document.addEventListener('click', function (e) {
+        if (!drawer.classList.contains('is-open')) return;
+        if (!drawer.contains(e.target) && !fab.contains(e.target)) {
+            cerrarDrawer();
+        }
+    });
+
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && drawer.classList.contains('is-open')) {
+            cerrarDrawer();
+        }
+    });
+
+    const notifToggle = document.getElementById('chatNotifToggle');
+    const notifChevron = document.getElementById('chatNotifChevron');
+    if (notifToggle && notifList) {
+        notifToggle.addEventListener('click', function () {
+            const visible = notifList.style.display !== 'none';
+            notifList.style.display = visible ? 'none' : 'block';
+            if (notifChevron) {
+                notifChevron.style.transform = visible ? 'rotate(0deg)' : 'rotate(180deg)';
+            }
+        });
+    }
+
+    if (backBtn) {
+        backBtn.addEventListener('click', mostrarVistaHub);
+    }
+
+    if (proySearch) {
+        proySearch.addEventListener('input', function () {
+            renderProyectos(proySearch.value);
+        });
+    }
+
+    if (attachBtn && fileInput) {
+        attachBtn.addEventListener('click', function () { fileInput.click(); });
+        fileInput.addEventListener('change', function () {
+            if (!filesPreview) return;
+            filesPreview.innerHTML = '';
+            const files = Array.from(fileInput.files || []);
+            if (files.length === 0) {
+                filesPreview.style.display = 'none';
+                return;
+            }
+            files.forEach(function (f) {
+                const chip = document.createElement('span');
+                chip.className = 'chat-file-pill';
+                chip.textContent = f.name;
+                filesPreview.appendChild(chip);
+            });
+            filesPreview.style.display = 'flex';
+        });
+    }
+
+    if (textInput) {
+        textInput.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                form.dispatchEvent(new Event('submit', { cancelable: true }));
+            }
+        });
+    }
+
+    form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        if (!proyectoActivo) return;
+        if (errorBox) errorBox.style.display = 'none';
+        const fd = new FormData(form);
+        fetch(proyectoActivo.enviar_url, {
+            method: 'POST',
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            body: fd
+        })
+        .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+        .then(function (res) {
+            if (!res.ok) {
+                if (errorBox) {
+                    errorBox.textContent = (res.data && res.data.error) || 'No se pudo enviar el mensaje.';
+                    errorBox.style.display = 'block';
+                }
+                return;
+            }
+            if (res.data && res.data.mensaje) {
+                renderMensaje(res.data.mensaje);
+                msgBox.scrollTop = msgBox.scrollHeight;
+            }
+            if (textInput) textInput.value = '';
+            if (fileInput) fileInput.value = '';
+            if (filesPreview) {
+                filesPreview.innerHTML = '';
+                filesPreview.style.display = 'none';
+            }
+        })
+        .catch(function () {
+            if (errorBox) {
+                errorBox.textContent = 'Error de conexión al enviar el mensaje.';
+                errorBox.style.display = 'block';
+            }
+        });
+    });
+})();
+</script>
+{% endif %}

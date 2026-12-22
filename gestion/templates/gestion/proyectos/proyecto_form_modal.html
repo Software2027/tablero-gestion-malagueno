@@ -3,6 +3,10 @@
 
 {% block title %}{% if form.instance.pk %}Editar Proyecto{% else %}Nuevo Proyecto{% endif %}{% endblock %}
 
+{% block extra_css %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+{% endblock %}
+
 {% block content %}
 <header>
     <div>
@@ -129,13 +133,44 @@
             </div>
         </div>
 
-        <!-- 4. TERRITORIO / BENEFICIARIOS (OPCIONAL) -->
+        <!-- 4. TERRITORIO / UBICACIÓN EN MAPA (OPCIONAL) -->
         <div class="panel" style="margin-bottom: 18px;">
-            <h3><i class="fa-solid fa-location-dot fa-fw"></i> 4. Territorio y Beneficiarios (Opcional)</h3>
-            <div class="field">
-                <label for="id_referencia_territorial">Referencia territorial / Barrios estimados</label>
-                {{ form.referencia_territorial }}
-                <small class="muted">El impacto exacto por barrio y beneficiarios se consolida desde las tareas vinculadas al proyecto.</small>
+            <h3><i class="fa-solid fa-location-dot fa-fw"></i> 4. Ubicación en el Mapa y Territorio (Opcional)</h3>
+            <div class="grid2" style="margin-bottom: 10px;">
+                <div class="field">
+                    <label for="id_proy_ubicacion_ref">Dirección / Referencia de ubicación</label>
+                    {{ form.ubicacion_referencia }}
+                </div>
+                <div class="field">
+                    <label for="id_referencia_territorial">Referencia territorial / Barrios estimados</label>
+                    {{ form.referencia_territorial }}
+                </div>
+            </div>
+
+            <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px;">
+                <input type="text" id="proyMapSearchInput" class="form-input" style="flex: 1; min-width: 220px;" placeholder="Buscar calle o lugar en Malagueño (ej. Bv. España, Yocsina)...">
+                <button type="button" id="proyMapSearchBtn" class="btn alt">
+                    <i class="fa-solid fa-magnifying-glass-location fa-fw"></i> Ubicar en mapa
+                </button>
+                <button type="button" id="proyMapClearBtn" class="btn alt" style="color: #991b1b;">
+                    <i class="fa-solid fa-eraser fa-fw"></i> Quitar punto
+                </button>
+            </div>
+
+            <div id="proyectoPickerMap" style="height: 320px; width: 100%; border-radius: 12px; border: 1px solid #cbd5e1; z-index: 1; margin-bottom: 10px;"></div>
+            <small class="muted" style="display: block; margin-bottom: 12px;">
+                Hacé clic en el mapa (o arrastrá el marcador) para fijar la ubicación del proyecto. Este campo es opcional.
+            </small>
+
+            <div class="grid2">
+                <div class="field" style="margin-bottom: 0;">
+                    <label for="id_proy_latitud">Latitud</label>
+                    {{ form.latitud }}
+                </div>
+                <div class="field" style="margin-bottom: 0;">
+                    <label for="id_proy_longitud">Longitud</label>
+                    {{ form.longitud }}
+                </div>
             </div>
         </div>
 
@@ -185,6 +220,109 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     });
     actualizarFinanciamiento();
+});
+</script>
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const mapEl = document.getElementById('proyectoPickerMap');
+    const latInput = document.getElementById('id_proy_latitud');
+    const lngInput = document.getElementById('id_proy_longitud');
+    const searchInput = document.getElementById('proyMapSearchInput');
+    const searchBtn = document.getElementById('proyMapSearchBtn');
+    const clearBtn = document.getElementById('proyMapClearBtn');
+    if (!mapEl || typeof L === 'undefined' || !latInput || !lngInput) return;
+
+    const MALAGUENO_LAT = -31.4667;
+    const MALAGUENO_LNG = -64.3550;
+
+    const initLat = parseFloat(latInput.value);
+    const initLng = parseFloat(lngInput.value);
+    const tieneInicial = !isNaN(initLat) && !isNaN(initLng);
+
+    const map = L.map(mapEl).setView(
+        tieneInicial ? [initLat, initLng] : [MALAGUENO_LAT, MALAGUENO_LNG],
+        tieneInicial ? 15 : 13
+    );
+    const capaUrbana = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 19,
+        attribution: 'Tiles &copy; Esri'
+    });
+    const capaSatelite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 19,
+        attribution: 'Tiles &copy; Esri'
+    });
+    capaSatelite.addTo(map);
+    L.control.layers({ 'Vista Satelital': capaSatelite, 'Mapa Urbano': capaUrbana }).addTo(map);
+
+    let marker = null;
+
+    function fijarMarcador(lat, lng, centrar) {
+        latInput.value = Number(lat).toFixed(6);
+        lngInput.value = Number(lng).toFixed(6);
+        if (marker) {
+            marker.setLatLng([lat, lng]);
+        } else {
+            marker = L.marker([lat, lng], { draggable: true }).addTo(map);
+            marker.on('dragend', function (ev) {
+                const pos = ev.target.getLatLng();
+                latInput.value = pos.lat.toFixed(6);
+                lngInput.value = pos.lng.toFixed(6);
+            });
+        }
+        if (centrar) map.setView([lat, lng], 16);
+    }
+
+    if (tieneInicial) {
+        fijarMarcador(initLat, initLng, false);
+    }
+
+    map.on('click', function (e) {
+        fijarMarcador(e.latlng.lat, e.latlng.lng, false);
+    });
+
+    if (clearBtn) {
+        clearBtn.addEventListener('click', function () {
+            latInput.value = '';
+            lngInput.value = '';
+            if (marker) {
+                map.removeLayer(marker);
+                marker = null;
+            }
+        });
+    }
+
+    function buscarLugar() {
+        const q = (searchInput ? searchInput.value : '').trim();
+        if (!q) return;
+        const query = encodeURIComponent(q + ', Malagueño, Córdoba, Argentina');
+        fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q=' + query)
+            .then(function (r) { return r.json(); })
+            .then(function (items) {
+                if (items && items.length > 0) {
+                    const it = items[0];
+                    fijarMarcador(parseFloat(it.lat), parseFloat(it.lon), true);
+                } else {
+                    alert('No se encontró esa dirección en Malagueño. Podés hacer clic directo sobre el mapa.');
+                }
+            })
+            .catch(function () {
+                alert('No se pudo consultar el buscador. Podés marcar el punto haciendo clic directo sobre el mapa.');
+            });
+    }
+
+    if (searchBtn) searchBtn.addEventListener('click', buscarLugar);
+    if (searchInput) {
+        searchInput.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                buscarLugar();
+            }
+        });
+    }
 });
 </script>
 {% endblock %}

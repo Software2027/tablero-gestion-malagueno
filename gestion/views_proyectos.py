@@ -8,14 +8,16 @@ from decimal import Decimal
 from django.contrib import messages
 from django.core.paginator import Paginator
 from django.db.models import Q
-from django.http import HttpResponseForbidden
+from django.http import HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse, reverse_lazy
+from django.utils import timezone
 from django.views.generic import View, ListView, DetailView, CreateView, UpdateView
 
 from .models import (
     Eje, Proyecto, AmpliacionProyecto, ReconduccionTarea, EventoAgenda,
-    Tarea, ComentarioActualizacion, Area, Direccion, PerfilUsuario, Notificacion
+    Tarea, ComentarioActualizacion, Area, Direccion, PerfilUsuario, Notificacion,
+    MensajeProyecto, ArchivoChatProyecto, LecturaChatProyecto
 )
 from .forms import (
     EjeForm, ProyectoForm, AmpliacionProyectoForm, ReconduccionTareaForm
@@ -28,6 +30,7 @@ from .utils import (
     dependencias_permitidas_para_usuario,
     calcular_semaforo_proyecto,
     marcar_notificaciones_leidas_por_url,
+    puede_participar_chat_proyecto,
 )
 
 ROLES_GESTION_PRIORIDAD = (
@@ -324,6 +327,7 @@ class ProyectoDetailView(PermisoRequeridoMixin, DetailView):
         context['puede_finalizar'] = puede(usuario, 'finalizar_proyecto', proyecto)
         context['puede_validar'] = puede(usuario, 'validar_proyecto', proyecto)
         context['puede_marcar_prioritario'] = rol in ROLES_GESTION_PRIORIDAD
+        context['puede_usar_chat'] = puede_participar_chat_proyecto(usuario, proyecto)
         context['semaforo_proyecto'] = calcular_semaforo_proyecto(proyecto)
         context['es_colaborador_proyecto'] = (
             not context['puede_editar']
@@ -398,8 +402,26 @@ class ProyectoUpdateView(PermisoRequeridoMixin, UpdateView):
         return kwargs
 
     def form_valid(self, form):
+        proyecto_previo = Proyecto.objects.get(pk=self.object.pk)
+        anteriores_ids = {u.pk for u in usuarios_responsables_proyecto(proyecto_previo)}
+
         form.instance._current_user = self.request.user
         response = super().form_valid(form)
+
+        nuevos_usuarios = [
+            u for u in usuarios_responsables_proyecto(self.object)
+            if u.pk not in anteriores_ids
+        ]
+        if nuevos_usuarios:
+            notificar_usuarios(
+                nuevos_usuarios,
+                Notificacion.Tipo.PROYECTO_PLANIFICADO,
+                f"Incorporado al proyecto: {self.object.nombre}",
+                f"Tu área fue incorporada al proyecto '{self.object.nombre}' (estado: {self.object.get_estado_display()}).",
+                url_destino=reverse('gestion:proyecto_detail', kwargs={'pk': self.object.pk}),
+                excluir_user=self.request.user,
+            )
+
         messages.success(self.request, f'Proyecto "{self.object.nombre}" actualizado correctamente.')
         return response
 
@@ -575,6 +597,7 @@ class ReconduccionTareaCreateView(PermisoRequeridoMixin, View):
             'form': form,
         })
 
+
     def post(self, request, tarea_pk):
         tarea = get_object_or_404(Tarea, pk=tarea_pk)
         if not (puede(request.user, 'editar_tarea', tarea) or puede(request.user, 'actualizar_seguimiento_tarea', tarea)):
@@ -605,3 +628,266 @@ class ReconduccionTareaCreateView(PermisoRequeridoMixin, View):
             'tarea': tarea,
             'form': form,
         })
+
+
+def _serializar_mensaje_chat(msg: MensajeProyecto, usuario_actual):
+    """Serializa un MensajeProyecto con sus datos de autor, área y adjuntos."""
+    autor = msg.autor
+    perfil = getattr(autor, 'perfil', None)
+    if autor.is_superuser:
+        rol_txt = 'DEV'
+        area_txt = 'Administración Técnica'
+        color_sec = '#0C3613'
+    elif perfil:
+        rol_txt = perfil.get_rol_display()
+        sec = perfil.secretaria or perfil.area
+        area_txt = perfil.direccion.nombre if perfil.direccion_id else (sec.nombre if sec else '')
+        color_sec = sec.color_identificador if sec and sec.color_identificador else '#338c33'
+    else:
+        rol_txt = ''
+        area_txt = ''
+        color_sec = '#338c33'
+
+    exts_img = {'.jpg', '.jpeg', '.png', '.webp', '.gif'}
+    exts_vid = {'.mp4', '.mov', '.webm'}
+    archivos_list = []
+    for a in msg.archivos.all():
+        nombre_l = (a.nombre_original or '').lower()
+        es_img = any(nombre_l.endswith(ext) for ext in exts_img)
+        es_vid = any(nombre_l.endswith(ext) for ext in exts_vid)
+        archivos_list.append({
+            'id': a.pk,
+            'nombre': a.nombre_original,
+            'url': a.archivo.url,
+            'tamano_mb': a.tamano_megabytes,
+            'es_imagen': es_img,
+            'es_video': es_vid,
+        })
+
+    return {
+        'id': msg.pk,
+        'autor_nombre': autor.get_full_name() or autor.username,
+        'autor_username': autor.username,
+        'rol': rol_txt,
+        'area': area_txt,
+        'color_sec': color_sec,
+        'es_mio': (autor.pk == usuario_actual.pk),
+        'contenido': msg.contenido,
+        'creado_en': timezone.localtime(msg.creado_en).strftime('%d/%m/%Y %H:%M'),
+        'archivos': archivos_list,
+    }
+
+
+class ProyectoChatMensajesView(PermisoRequeridoMixin, View):
+    """Lista los mensajes del chat interno de un proyecto (polling AJAX)."""
+    def get(self, request, pk):
+        proyecto = get_object_or_404(Proyecto, pk=pk)
+        if not puede_participar_chat_proyecto(request.user, proyecto):
+            return JsonResponse({'error': 'No tenés permiso para acceder al chat de este proyecto.'}, status=403)
+
+        desde_id = request.GET.get('desde_id')
+        qs = MensajeProyecto.objects.filter(proyecto=proyecto).select_related(
+            'autor', 'autor__perfil', 'autor__perfil__secretaria',
+            'autor__perfil__area', 'autor__perfil__direccion'
+        ).prefetch_related('archivos')
+        if desde_id and desde_id.isdigit():
+            qs = qs.filter(pk__gt=int(desde_id))
+
+        if request.GET.get('marcar_leido') == '1':
+            ultimo_id = (
+                MensajeProyecto.objects.filter(proyecto=proyecto)
+                .order_by('-pk')
+                .values_list('pk', flat=True)
+                .first()
+                or 0
+            )
+            if ultimo_id:
+                LecturaChatProyecto.objects.update_or_create(
+                    proyecto=proyecto,
+                    usuario=request.user,
+                    defaults={'ultimo_mensaje_id': ultimo_id},
+                )
+
+        mensajes_data = [_serializar_mensaje_chat(m, request.user) for m in qs[:100]]
+        return JsonResponse({'mensajes': mensajes_data})
+
+
+class ProyectoChatEnviarView(PermisoRequeridoMixin, View):
+    """Publica un mensaje (y adjuntos opcionales hasta 40 MB) en el chat del proyecto."""
+    EXTS_PERMITIDAS = {'.pdf', '.jpg', '.jpeg', '.png', '.webp', '.mp4', '.mov', '.xlsx', '.docx'}
+    LIMITE_40MB = 40 * 1024 * 1024
+
+    def post(self, request, pk):
+        import os
+
+        proyecto = get_object_or_404(Proyecto, pk=pk)
+        if not puede_participar_chat_proyecto(request.user, proyecto):
+            return JsonResponse({'error': 'No tenés permiso para enviar mensajes en este proyecto.'}, status=403)
+
+        contenido = (request.POST.get('contenido') or '').strip()
+        archivos = request.FILES.getlist('archivos')
+
+        if not contenido and not archivos:
+            return JsonResponse({'error': 'Escribí un mensaje o adjuntá al menos un archivo.'}, status=400)
+
+        for arch in archivos:
+            _, ext = os.path.splitext(arch.name or '')
+            if ext.lower() not in self.EXTS_PERMITIDAS:
+                return JsonResponse(
+                    {'error': f'Formato no permitido ({arch.name}). Permitidos: {", ".join(sorted(self.EXTS_PERMITIDAS))}.'},
+                    status=400,
+                )
+            if arch.size > self.LIMITE_40MB:
+                return JsonResponse(
+                    {'error': f'El archivo "{arch.name}" supera el límite de 40 MB.'},
+                    status=400,
+                )
+
+        msg = MensajeProyecto.objects.create(
+            proyecto=proyecto,
+            autor=request.user,
+            contenido=contenido,
+        )
+        for arch in archivos:
+            ArchivoChatProyecto.objects.create(
+                mensaje=msg,
+                archivo=arch,
+                nombre_original=arch.name,
+                tipo_mime=getattr(arch, 'content_type', '') or '',
+                tamano_bytes=arch.size or 0,
+            )
+
+        LecturaChatProyecto.objects.update_or_create(
+            proyecto=proyecto,
+            usuario=request.user,
+            defaults={'ultimo_mensaje_id': msg.pk},
+        )
+        msg_refrescado = MensajeProyecto.objects.select_related(
+            'autor', 'autor__perfil', 'autor__perfil__secretaria',
+            'autor__perfil__area', 'autor__perfil__direccion'
+        ).prefetch_related('archivos').get(pk=msg.pk)
+
+        return JsonResponse({'mensaje': _serializar_mensaje_chat(msg_refrescado, request.user)}, status=201)
+
+
+class CentroComunicacionApiView(PermisoRequeridoMixin, View):
+    """Resumen unificado de notificaciones recientes y chats de proyectos para la burbuja global."""
+    def get(self, request):
+        if get_rol(request.user) == PerfilUsuario.Rol.PUBLICO:
+            return JsonResponse({'error': 'Acceso no permitido.'}, status=403)
+
+        notifs_qs = Notificacion.objects.filter(usuario=request.user, archivada=False).exclude(
+            tipo=Notificacion.Tipo.CHAT_PROYECTO
+        )
+        no_leidas_count = notifs_qs.filter(leida=False).count()
+        notifs_recientes = notifs_qs.order_by('leida', '-creada_en')[:12]
+
+        notificaciones_data = [
+            {
+                'id': n.pk,
+                'tipo': n.tipo,
+                'tipo_display': n.get_tipo_display(),
+                'titulo': n.titulo,
+                'mensaje': n.mensaje,
+                'url_destino': n.url_destino or '',
+                'leida': n.leida,
+                'creada_en': timezone.localtime(n.creada_en).strftime('%d/%m %H:%M'),
+            }
+            for n in notifs_recientes
+        ]
+
+        proyectos = list(
+            queryset_proyectos_visibles(request.user)
+            .select_related('secretaria_responsable')
+            .order_by('-actualizado_en', '-pk')[:40]
+        )
+        proyectos = [p for p in proyectos if puede_participar_chat_proyecto(request.user, p)]
+        proy_ids = [p.pk for p in proyectos]
+
+        conteo_por_proy = {}
+        ultimo_por_proy = {}
+        no_leidos_por_proy = {}
+        lecturas_map = {}
+        if proy_ids:
+            lecturas_map = dict(
+                LecturaChatProyecto.objects.filter(
+                    usuario=request.user,
+                    proyecto_id__in=proy_ids,
+                ).values_list('proyecto_id', 'ultimo_mensaje_id')
+            )
+            mensajes_qs = (
+                MensajeProyecto.objects
+                .filter(proyecto_id__in=proy_ids)
+                .select_related('autor')
+                .order_by('-creado_en', '-pk')
+            )
+            for m in mensajes_qs:
+                pid = m.proyecto_id
+                conteo_por_proy[pid] = conteo_por_proy.get(pid, 0) + 1
+                if m.pk > lecturas_map.get(pid, 0) and m.autor_id != request.user.pk:
+                    no_leidos_por_proy[pid] = no_leidos_por_proy.get(pid, 0) + 1
+                if pid not in ultimo_por_proy:
+                    ultimo_por_proy[pid] = m
+
+        proyectos_chat = []
+        for p in proyectos:
+            url_proy = reverse('gestion:proyecto_detail', kwargs={'pk': p.pk})
+            ult = ultimo_por_proy.get(p.pk)
+            if ult:
+                ult_txt = (ult.contenido or '').strip()
+                if not ult_txt:
+                    ult_txt = 'Archivo adjunto'
+                ult_autor = ult.autor.get_full_name() or ult.autor.username
+                ult_fecha = timezone.localtime(ult.creado_en).strftime('%d/%m %H:%M')
+                ult_ts = ult.creado_en.timestamp()
+            else:
+                ult_txt = ''
+                ult_autor = ''
+                ult_fecha = ''
+                ult_ts = 0
+
+            no_leidos_cnt = no_leidos_por_proy.get(p.pk, 0)
+            sec_obj = p.secretaria_responsable
+            proyectos_chat.append({
+                'id': p.pk,
+                'nombre': p.nombre,
+                'secretaria_codigo': sec_obj.codigo if sec_obj else '',
+                'secretaria_color': (sec_obj.color_identificador if sec_obj and sec_obj.color_identificador else '#338c33'),
+                'ultimo_mensaje': ult_txt[:90],
+                'ultimo_autor': ult_autor,
+                'ultima_fecha': ult_fecha,
+                'total_mensajes': conteo_por_proy.get(p.pk, 0),
+                'mensajes_no_leidos': no_leidos_cnt,
+                'tiene_no_leidos': no_leidos_cnt > 0,
+                'mensajes_url': reverse('gestion:proyecto_chat_mensajes', kwargs={'pk': p.pk}),
+                'enviar_url': reverse('gestion:proyecto_chat_enviar', kwargs={'pk': p.pk}),
+                'detalle_url': url_proy,
+                '_sort_ts': ult_ts,
+                '_sort_unread': 1 if no_leidos_cnt > 0 else 0,
+            })
+
+        proyectos_chat.sort(key=lambda x: (x['_sort_unread'], x['_sort_ts'], x['id']), reverse=True)
+        for item in proyectos_chat:
+            item.pop('_sort_ts', None)
+            item.pop('_sort_unread', None)
+
+        return JsonResponse({
+            'no_leidas_count': no_leidas_count,
+            'chats_no_leidos_count': sum(no_leidos_por_proy.values()),
+            'notificaciones': notificaciones_data,
+            'proyectos_chat': proyectos_chat,
+        })
+
+
+class NotificacionMarcarLeidaApiView(PermisoRequeridoMixin, View):
+    """Marca una notificación individual como leída vía AJAX."""
+    def post(self, request, pk):
+        if get_rol(request.user) == PerfilUsuario.Rol.PUBLICO:
+            return JsonResponse({'error': 'Acceso no permitido.'}, status=403)
+        Notificacion.objects.filter(pk=pk, usuario=request.user).update(leida=True)
+        no_leidas = (
+            Notificacion.objects.filter(usuario=request.user, archivada=False, leida=False)
+            .exclude(tipo=Notificacion.Tipo.CHAT_PROYECTO)
+            .count()
+        )
+        return JsonResponse({'ok': True, 'no_leidas_count': no_leidas})

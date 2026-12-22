@@ -105,12 +105,50 @@
         background: #f0fdf4 !important;
     }
     #agendaCalendar .fc-event {
-        border-radius: 6px;
-        padding: 2px 5px;
+        border-radius: 7px;
+        padding: 3px 7px;
         font-size: 11.5px;
         font-weight: 600;
         border: none;
         cursor: pointer;
+        margin-bottom: 2px;
+        overflow: hidden;
+    }
+    #agendaCalendar .fc-ev-inner {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    #agendaCalendar .fc-ev-title {
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    #agendaCalendar .fc-ev-time {
+        font-weight: 800;
+        font-size: 10.5px;
+        background: rgba(0, 0, 0, 0.22);
+        padding: 1px 5px;
+        border-radius: 4px;
+        flex-shrink: 0;
+    }
+    #agendaCalendar .fc-ev-oficial {
+        border-left: 4px solid #facc15 !important;
+        box-shadow: 0 2px 6px rgba(12, 54, 19, 0.22);
+        font-weight: 700;
+        padding: 4px 8px;
+    }
+    #agendaCalendar .fc-ev-icon-oficial {
+        color: #fde047;
+        font-size: 10.5px;
+        flex-shrink: 0;
+    }
+    #agendaCalendar .fc-ev-proyecto-ref,
+    #agendaCalendar .fc-ev-tarea-ref {
+        opacity: 0.86;
+        font-weight: 500;
     }
     .evento-item-card {
         display: flex;
@@ -177,18 +215,34 @@
     }
     .select-search-trigger {
         width: 100%;
+        min-height: 44px;
+        height: 44px;
         text-align: left;
         background: #ffffff;
-        border: 1px solid #cbd5e1;
-        border-radius: 8px;
-        padding: 8px 30px 8px 10px;
+        border: 1px solid #cddbed;
+        border-radius: 10px;
+        padding: 10px 32px 10px 13px;
         font-size: 13px;
-        color: #0f172a;
+        font-family: inherit;
+        color: #1a2a43;
         cursor: pointer;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
         position: relative;
+        transition: border-color 0.15s ease-in-out, box-shadow 0.15s ease-in-out;
+    }
+    .select-search-trigger:hover,
+    .select-search-trigger:focus {
+        border-color: #338c33;
+        outline: none;
+    }
+    #agendaFiltroForm .btn {
+        min-height: 44px;
+        height: 44px;
+        border-radius: 10px;
+        font-size: 13px;
+        padding: 0 14px;
     }
     .select-search-trigger::after {
         content: "\f078";
@@ -247,6 +301,58 @@
         color: #15803d;
         font-weight: 700;
     }
+    @media (max-width: 768px) {
+        #agendaFiltroForm {
+            grid-template-columns: 1fr !important;
+        }
+        .agenda-leyenda {
+            gap: 6px;
+        }
+        .leyenda-chip {
+            font-size: 10.5px;
+            padding: 3px 8px;
+        }
+        #agendaCalendar .fc-header-toolbar {
+            flex-direction: column;
+            align-items: stretch;
+            gap: 8px;
+        }
+        #agendaCalendar .fc-toolbar-chunk {
+            display: flex;
+            justify-content: center;
+            flex-wrap: wrap;
+            gap: 4px;
+        }
+        #agendaCalendar .fc-toolbar-title {
+            font-size: 1rem;
+            text-align: center;
+        }
+        #agendaCalendar .fc-button-primary {
+            padding: 5px 9px;
+            font-size: 11.5px;
+        }
+        #agendaCalendar .fc-col-header-cell {
+            font-size: 10.5px;
+            padding: 5px 0;
+        }
+        #agendaCalendar .fc-daygrid-day-number {
+            font-size: 11px;
+            padding: 2px 4px;
+        }
+        #agendaCalendar .fc-event {
+            font-size: 10.5px;
+            padding: 2px 4px;
+        }
+        .agenda-modal-card {
+            padding: 16px;
+            max-height: 90vh;
+            overflow-y: auto;
+        }
+        .evento-item-card {
+            padding: 9px 10px;
+            gap: 10px;
+        }
+    }
 </style>
 {% endblock %}
 
@@ -266,11 +372,9 @@
         <a href="{% url 'gestion:agenda_list' %}" class="btn alt">
             <i class="fa-solid fa-list fa-fw"></i> Vista de Lista
         </a>
-        {% if puede_gestionar_agenda %}
         <a href="{% url 'gestion:evento_create' %}" class="btn btn-primary">
             <i class="fa-solid fa-calendar-plus fa-fw"></i> Nuevo Evento
         </a>
-        {% endif %}
     </div>
 </header>
 
@@ -290,6 +394,17 @@
         {% else %}
         <input type="hidden" id="agFiltroTipo" name="tipo" value="eventos">
         {% endif %}
+
+        <div class="field" style="margin: 0;">
+            <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Alcance de Evento</label>
+            <select id="agFiltroAlcance" name="alcance_ev" class="form-select">
+                <option value="">Todos los eventos</option>
+                <option value="oficiales">Oficiales / Institucionales</option>
+                <option value="con_proyecto">Con Proyecto vinculado</option>
+                <option value="sin_proyecto">Sin Proyecto (Independientes)</option>
+                <option value="propios">Mis Eventos Propios</option>
+            </select>
+        </div>
 
         <div class="field" style="margin: 0;">
             <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Estado Evento</label>
@@ -359,11 +474,11 @@
             <input type="date" id="agFiltroHasta" name="fecha_hasta" class="form-input">
         </div>
 
-        <div style="display: flex; gap: 6px; align-items: center;">
-            <button type="submit" class="btn btn-primary" style="font-size: 12px; padding: 8px 12px; flex: 1;">
+        <div style="display: flex; gap: 8px; align-items: center;">
+            <button type="submit" class="btn btn-primary" style="flex: 1;">
                 <i class="fa-solid fa-filter fa-fw"></i> Filtrar
             </button>
-            <button type="button" id="agFiltroLimpiar" class="btn alt" style="font-size: 12px; padding: 8px 10px;">
+            <button type="button" id="agFiltroLimpiar" class="btn alt">
                 Limpiar
             </button>
         </div>
@@ -513,5 +628,5 @@
 
 {% block extra_js %}
 <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.11/index.global.min.js"></script>
-<script src="{% static 'js/gestion/agenda_calendar.js' %}?v=5.0"></script>
+<script src="{% static 'js/gestion/agenda_calendar.js' %}?v=5.3"></script>
 {% endblock %}

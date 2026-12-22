@@ -501,7 +501,7 @@ class ReglasNegocioTestCase(TestCase):
         self.assertEqual(get_rol(u_dev), PerfilUsuario.Rol.DEV)
         self.assertIsNone(get_rol(u_sin_perfil))
         self.assertTrue(puede(u_ase, 'gestionar_agenda'))
-        self.assertFalse(puede(u_int, 'gestionar_agenda'))
+        self.assertTrue(puede(u_int, 'gestionar_agenda'))
         self.assertTrue(puede(u_int, 'ver_agenda'))
         self.assertFalse(puede(u_pub, 'ver_agenda'))
 

@@ -12,6 +12,8 @@ from .views_proyectos import (
     EjeListView, EjeDetailView, EjeCreateView, EjeUpdateView, EjeDeleteView,
     ProyectoListView, ProyectoDetailView, ProyectoCreateView, ProyectoUpdateView, ProyectoAccionView,
     AmpliacionProyectoCreateView, ReconduccionTareaCreateView,
+    ProyectoChatMensajesView, ProyectoChatEnviarView,
+    CentroComunicacionApiView, NotificacionMarcarLeidaApiView,
 )
 from .views_agenda import (
     AgendaCalendarView, AgendaListView, EventoAgendaCreateView,
@@ -73,6 +75,8 @@ urlpatterns = [
     path('proyectos/<int:pk>/editar/', ProyectoUpdateView.as_view(), name='proyecto_update'),
     path('proyectos/<int:pk>/accion/', ProyectoAccionView.as_view(), name='proyecto_accion'),
     path('proyectos/<int:proyecto_pk>/ampliaciones/nueva/', AmpliacionProyectoCreateView.as_view(), name='ampliacion_create'),
+    path('proyectos/<int:pk>/chat/mensajes/', ProyectoChatMensajesView.as_view(), name='proyecto_chat_mensajes'),
+    path('proyectos/<int:pk>/chat/enviar/', ProyectoChatEnviarView.as_view(), name='proyecto_chat_enviar'),
     path('tareas/<int:tarea_pk>/reconducciones/nueva/', ReconduccionTareaCreateView.as_view(), name='reconduccion_create'),
 
     # Módulo Agenda (FASE 5)
@@ -95,8 +99,10 @@ urlpatterns = [
     # API auxiliar para selects en cascada (Admin / Formularios)
     path('api/dependencias-cascada/', DependenciasCascadaApiView.as_view(), name='api_dependencias_cascada'),
 
-    # Bandeja de Notificaciones
+    # Bandeja de Notificaciones y Centro de Comunicación Unificado
     path('notificaciones/', NotificacionesListView.as_view(), name='notificaciones_lista'),
+    path('api/comunicacion/resumen/', CentroComunicacionApiView.as_view(), name='api_comunicacion_resumen'),
+    path('api/comunicacion/notificaciones/<int:pk>/leida/', NotificacionMarcarLeidaApiView.as_view(), name='api_notificacion_leida'),
 
     # Módulo de Administración Técnica (Exclusivo DEV)
     path('admin-tecnico/', AdminTecnicoHomeView.as_view(), name='admin_tecnico_home'),

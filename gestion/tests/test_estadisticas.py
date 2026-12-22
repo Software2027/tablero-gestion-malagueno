@@ -213,3 +213,46 @@ class EstadisticasModuloTestCase(TestCase):
         self.assertEqual(resp_sec_api['presupuesto_por_secretaria']['title'], 'Presupuesto por Dirección / Subdirección')
         self.assertIn('Dirección Modernización Est', resp_sec_api['presupuesto_por_secretaria']['labels'])
         self.assertIn('Dirección Otra Obras Est', resp_sec_api['presupuesto_por_secretaria']['labels'])
+
+    def test_mapa_proyectos_leaflet_y_aislamiento_por_rol(self):
+        from gestion.forms import ProyectoForm
+
+        # Guardar proyecto con coordenadas opcionales vía ProyectoForm
+        form = ProyectoForm(usuario=self.u_int, data={
+            'eje': self.eje1.pk,
+            'nombre': 'Obra Georreferenciada',
+            'secretaria_responsable': self.area_obras.pk,
+            'estado': Proyecto.Estado.EN_EJECUCION,
+            'fecha_programada': (date.today() + timedelta(days=12)).isoformat(),
+            'latitud': '-31.466700',
+            'longitud': '-64.355000',
+            'ubicacion_referencia': 'Bv. España y San Martín',
+        })
+        self.assertTrue(form.is_valid(), form.errors)
+        proy_geo = form.save()
+
+        # Proyecto finalizado en Salud con coordenadas
+        self.proy_salud.latitud = Decimal('-31.470000')
+        self.proy_salud.longitud = Decimal('-64.360000')
+        self.proy_salud.estado = Proyecto.Estado.FINALIZADO
+        self.proy_salud.save(update_fields=['latitud', 'longitud', 'estado'])
+
+        # 1. Intendencia ve ambos proyectos georreferenciados con colores de secretaría y estado
+        self.client.login(username='est.int', password='Password123!')
+        resp_int = self.client.get(reverse('gestion:estadisticas_api')).json()
+        nombres_int = {m['nombre'] for m in resp_int['mapa_proyectos']}
+        self.assertEqual(nombres_int, {'Obra Georreferenciada', 'Vacunación Est'})
+        pin_geo = next(m for m in resp_int['mapa_proyectos'] if m['nombre'] == 'Obra Georreferenciada')
+        self.assertEqual(pin_geo['ubicacion'], 'Bv. España y San Martín')
+        self.assertTrue(pin_geo['url'])
+
+        # 2. Secretaría de Obras solo ve el de Obras
+        self.client.login(username='est.sec.obras', password='Password123!')
+        resp_sec = self.client.get(reverse('gestion:estadisticas_api')).json()
+        self.assertEqual([m['nombre'] for m in resp_sec['mapa_proyectos']], ['Obra Georreferenciada'])
+
+        # 3. Público solo ve finalizados y sin URL de detalle
+        self.client.login(username='est.pub', password='Password123!')
+        resp_pub = self.client.get(reverse('gestion:estadisticas_api')).json()
+        self.assertEqual([m['nombre'] for m in resp_pub['mapa_proyectos']], ['Vacunación Est'])
+        self.assertEqual(resp_pub['mapa_proyectos'][0]['url'], '')

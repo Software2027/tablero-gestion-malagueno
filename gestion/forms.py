@@ -96,7 +96,10 @@ class TareaForm(forms.ModelForm):
         # Proyecto obligatorio y filtrado a proyectos visibles según rol
         self.fields['proyecto'].required = True
         if self.usuario and self.usuario.is_authenticated:
-            self.fields['proyecto'].queryset = queryset_proyectos_visibles(self.usuario).select_related('eje')
+            qs_proy = queryset_proyectos_visibles(self.usuario).select_related('eje')
+            if es_operativo and not (self.instance and self.instance.pk):
+                qs_proy = qs_proy.exclude(estado=Proyecto.Estado.FINALIZADO)
+            self.fields['proyecto'].queryset = qs_proy
         else:
             self.fields['proyecto'].queryset = Proyecto.objects.select_related('eje').all()
 
@@ -277,6 +280,11 @@ class TareaForm(forms.ModelForm):
         es_operativo = rol in (PerfilUsuario.Rol.SECRETARIA, PerfilUsuario.Rol.DIRECCION, PerfilUsuario.Rol.SUBDIRECCION)
 
         proyecto_sel = cleaned_data.get('proyecto') or (self.instance.proyecto if self.instance.pk and self.instance.proyecto_id else None)
+        if es_operativo and proyecto_sel and proyecto_sel.estado == Proyecto.Estado.FINALIZADO:
+            self.add_error(
+                'proyecto',
+                'Este proyecto ya se encuentra Finalizado (solo lectura). No podés crear ni modificar tareas en él.'
+            )
         fecha_limite = cleaned_data.get('fecha_limite')
         if proyecto_sel and proyecto_sel.fecha_programada and fecha_limite:
             if fecha_limite > proyecto_sel.fecha_programada:
@@ -437,14 +445,19 @@ class SeguimientoRapidoForm(forms.ModelForm):
             PerfilUsuario.Rol.DIRECCION,
             PerfilUsuario.Rol.SUBDIRECCION,
         )
-        if es_operativo and self.instance and self.instance.pk:
-            if self.instance.prioritario_intendencia and self.instance.estado != Tarea.ESTADO_FINALIZADA:
+        if self.instance and self.instance.pk:
+            if not self.instance.prioritario_intendencia and self.instance.estado != Tarea.ESTADO_PARA_VALIDAR:
                 self.fields['estado'].choices = [
-                    c for c in Tarea.ESTADOS_CHOICES if c[0] != Tarea.ESTADO_FINALIZADA
+                    c for c in self.fields['estado'].choices if c[0] != Tarea.ESTADO_PARA_VALIDAR
                 ]
-            if self.instance.estado in (Tarea.ESTADO_PARA_VALIDAR, Tarea.ESTADO_FINALIZADA):
-                for fn in self.fields:
-                    self.fields[fn].disabled = True
+            if es_operativo:
+                if self.instance.prioritario_intendencia and self.instance.estado != Tarea.ESTADO_FINALIZADA:
+                    self.fields['estado'].choices = [
+                        c for c in self.fields['estado'].choices if c[0] != Tarea.ESTADO_FINALIZADA
+                    ]
+                if self.instance.estado in (Tarea.ESTADO_PARA_VALIDAR, Tarea.ESTADO_FINALIZADA):
+                    for fn in self.fields:
+                        self.fields[fn].disabled = True
 
         if self.usuario and getattr(self.usuario, 'is_authenticated', False):
             self.fields['quien_comenta'].initial = formatear_firmante_usuario(self.usuario)
@@ -476,6 +489,21 @@ class SeguimientoRapidoForm(forms.ModelForm):
             )
         if estado == Tarea.ESTADO_PARA_VALIDAR and (cleaned.get('porcentaje_general') or Decimal('0.00')) < Decimal('100.00'):
             self.add_error('porcentaje_general', 'Para enviar la tarea a "Para Validar", el Avance General debe estar al 100%.')
+
+        pct_gral = cleaned.get('porcentaje_general') or Decimal('0.00')
+        if self.instance and self.instance.pk and pct_gral >= Decimal('100.00'):
+            if self.instance.prioritario_intendencia:
+                if estado not in (Tarea.ESTADO_PARA_VALIDAR, Tarea.ESTADO_FINALIZADA):
+                    self.add_error(
+                        'estado',
+                        'Al alcanzar el 100% de avance en una tarea prioritaria, debe cambiar el estado a "Para Validar".'
+                    )
+            else:
+                if estado != Tarea.ESTADO_FINALIZADA:
+                    self.add_error(
+                        'estado',
+                        'Al alcanzar el 100% de avance, debe cambiar el estado a "Finalizada".'
+                    )
 
         devengado = cleaned.get('monto_devengado') or Decimal('0.00')
         pagado = cleaned.get('monto_pagado') or Decimal('0.00')
@@ -663,6 +691,8 @@ class ProyectoForm(forms.ModelForm):
             'monto_base',
             'monto_financiamiento_propio', 'monto_financiamiento_mixto',
             'monto_financiamiento_provincial', 'concepto_financiamiento',
+            # 4. Territorio / Ubicación en Mapa (Opcional)
+            'latitud', 'longitud', 'ubicacion_referencia',
             # 5. Observaciones
             'observaciones',
         ]
@@ -686,6 +716,18 @@ class ProyectoForm(forms.ModelForm):
             'monto_financiamiento_mixto': forms.NumberInput(attrs={'class': 'form-input', 'min': '0', 'step': '0.01'}),
             'monto_financiamiento_provincial': forms.NumberInput(attrs={'class': 'form-input', 'min': '0', 'step': '0.01'}),
             'concepto_financiamiento': forms.Textarea(attrs={'class': 'form-textarea', 'rows': 2, 'placeholder': 'Indique convenio, programa o concepto del aporte mixto/provincial...'}),
+            'latitud': forms.NumberInput(attrs={
+                'class': 'form-input', 'step': '0.000001', 'id': 'id_proy_latitud',
+                'placeholder': 'Ej. -31.466700'
+            }),
+            'longitud': forms.NumberInput(attrs={
+                'class': 'form-input', 'step': '0.000001', 'id': 'id_proy_longitud',
+                'placeholder': 'Ej. -64.355000'
+            }),
+            'ubicacion_referencia': forms.TextInput(attrs={
+                'class': 'form-input', 'id': 'id_proy_ubicacion_ref',
+                'placeholder': 'Ej. Bv. España esq. Av. San Martín / Barrio Centro'
+            }),
             'observaciones': forms.Textarea(attrs={'class': 'form-textarea', 'rows': 3, 'placeholder': 'Observaciones generales o notas de gestión...'}),
         }
 
@@ -708,6 +750,7 @@ class ProyectoForm(forms.ModelForm):
             'monto_base',
             'monto_financiamiento_propio', 'monto_financiamiento_mixto',
             'monto_financiamiento_provincial', 'concepto_financiamiento',
+            'latitud', 'longitud', 'ubicacion_referencia',
         ):
             self.fields[campo_f].required = False
 
@@ -918,9 +961,26 @@ class EventoAgendaForm(forms.ModelForm):
         }
 
     def __init__(self, *args, **kwargs):
+        self.usuario = kwargs.pop('usuario', None)
         super().__init__(*args, **kwargs)
         from django.contrib.auth.models import User
-        self.fields['proyecto'].queryset = Proyecto.objects.select_related('eje').all().order_by('nombre')
+
+        rol = get_rol(self.usuario)
+        self.puede_convocar_roles = rol in (
+            PerfilUsuario.Rol.DEV,
+            PerfilUsuario.Rol.INTENDENCIA,
+            PerfilUsuario.Rol.ASESORIA,
+        )
+
+        if self.puede_convocar_roles or self.usuario is None:
+            self.fields['proyecto'].queryset = Proyecto.objects.select_related('eje').all().order_by('nombre')
+        elif self.usuario.is_authenticated:
+            self.fields['proyecto'].queryset = queryset_proyectos_visibles(self.usuario).select_related('eje').order_by('nombre')
+        else:
+            self.fields['proyecto'].queryset = Proyecto.objects.none()
+        self.fields['proyecto'].required = False
+        self.fields['proyecto'].empty_label = '— Sin proyecto vinculado (evento independiente) —'
+
         self.fields['fecha_inicio'].input_formats = ['%Y-%m-%dT%H:%M', '%Y-%m-%d %H:%M:%S', '%Y-%m-%d %H:%M']
         self.fields['requiere_secretarios'].queryset = User.objects.filter(
             is_active=True, perfil__rol=PerfilUsuario.Rol.SECRETARIA, perfil__activo=True
@@ -930,6 +990,12 @@ class EventoAgendaForm(forms.ModelForm):
             perfil__rol__in=[PerfilUsuario.Rol.DIRECCION, PerfilUsuario.Rol.SUBDIRECCION],
             perfil__activo=True
         ).order_by('username')
+
+        if not self.puede_convocar_roles:
+            self.fields.pop('proyecto', None)
+            for f_conv in ('requiere_intendente', 'requiere_secretarios', 'requiere_directores'):
+                self.fields[f_conv].required = False
+                self.fields[f_conv].disabled = True
 
     def save(self, commit=True):
         from datetime import timedelta

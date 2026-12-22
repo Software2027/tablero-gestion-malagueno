@@ -13,11 +13,9 @@
         <a href="{% url 'gestion:agenda_calendar' %}" class="btn alt">
             <i class="fa-solid fa-calendar-days fa-fw"></i> Ver Calendario
         </a>
-        {% if puede_gestionar_agenda %}
         <a href="{% url 'gestion:evento_create' %}" class="btn btn-primary">
             <i class="fa-solid fa-calendar-plus fa-fw"></i> Nuevo Evento
         </a>
-        {% endif %}
     </div>
 </header>
 
@@ -64,6 +62,16 @@
             </select>
         </div>
         <div class="field" style="margin: 0;">
+            <label>Alcance de Evento</label>
+            <select name="alcance_ev" class="form-select">
+                <option value="">Todos</option>
+                <option value="oficiales" {% if filtros_activos.alcance_ev == 'oficiales' %}selected{% endif %}>Oficiales / Institucionales</option>
+                <option value="con_proyecto" {% if filtros_activos.alcance_ev == 'con_proyecto' %}selected{% endif %}>Con Proyecto vinculado</option>
+                <option value="sin_proyecto" {% if filtros_activos.alcance_ev == 'sin_proyecto' %}selected{% endif %}>Sin Proyecto (Independientes)</option>
+                <option value="propios" {% if filtros_activos.alcance_ev == 'propios' %}selected{% endif %}>Mis Eventos Propios</option>
+            </select>
+        </div>
+        <div class="field" style="margin: 0;">
             <label>Estado</label>
             <select name="estado" class="form-select">
                 <option value="">Todos</option>
@@ -99,9 +107,7 @@
                     <th style="padding: 10px;">Ubicación</th>
                     <th style="padding: 10px;">Estado</th>
                     <th style="padding: 10px;">Participantes</th>
-                    {% if puede_gestionar_agenda %}
                     <th style="padding: 10px;">Acciones</th>
-                    {% endif %}
                 </tr>
             </thead>
             <tbody>
@@ -109,9 +115,13 @@
                 <tr style="border-bottom: 1px solid #f1f5f9;">
                     <td style="padding: 10px; font-weight: 700;">{{ ev.titulo }}</td>
                     <td style="padding: 10px;">
+                        {% if ev.proyecto %}
                         <a href="{% url 'gestion:proyecto_detail' ev.proyecto.pk %}" style="color: #102b4f; font-weight: 600; text-decoration: none;">
                             {{ ev.proyecto.nombre }}
                         </a>
+                        {% else %}
+                        <span class="muted" style="font-size: 12px;">Sin proyecto (Evento independiente)</span>
+                        {% endif %}
                     </td>
                     <td style="padding: 10px;">
                         {{ ev.fecha_inicio|date:"d/m/Y H:i" }}<br>
@@ -127,15 +137,17 @@
                             {% endif %}
                         {% endfor %}
                     </td>
-                    {% if puede_gestionar_agenda %}
                     <td style="padding: 10px; display: flex; gap: 6px;">
+                        {% if ev.puede_editar %}
                         <a href="{% url 'gestion:evento_update' ev.pk %}" class="btn alt" style="font-size: 11px; padding: 4px 8px;">Editar</a>
                         <form method="post" action="{% url 'gestion:evento_delete' ev.pk %}" onsubmit="return confirm('¿Eliminar evento?');">
                             {% csrf_token %}
                             <button type="submit" class="btn alt" style="font-size: 11px; padding: 4px 8px; color: #991b1b;">Eliminar</button>
                         </form>
+                        {% else %}
+                        <span class="muted">—</span>
+                        {% endif %}
                     </td>
-                    {% endif %}
                 </tr>
                 {% endfor %}
             </tbody>

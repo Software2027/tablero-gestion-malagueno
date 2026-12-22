@@ -336,6 +336,126 @@ document.addEventListener('DOMContentLoaded', function () {
                     });
                 }
             }
+
+            // g. Mapa Interactivo de Proyectos con Leaflet
+            const mapaEl = document.getElementById('estadisticasMapaLeaflet');
+            const modoColorEl = document.getElementById('mapaModoColor');
+            const filtroEstEl = document.getElementById('mapaFiltroEstado');
+            const leyendaEl = document.getElementById('mapaLeyenda');
+            const contadorEl = document.getElementById('mapaContadorPins');
+            const proyectosMapa = data.mapa_proyectos || [];
+
+            if (mapaEl && typeof L !== 'undefined') {
+                const mapLeaflet = L.map(mapaEl).setView([-31.4667, -64.3550], 13);
+                const capaUrbana = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+                    maxZoom: 19,
+                    attribution: 'Tiles &copy; Esri'
+                });
+                const capaSatelite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+                    maxZoom: 19,
+                    attribution: 'Tiles &copy; Esri'
+                });
+                capaSatelite.addTo(mapLeaflet);
+                L.control.layers({ 'Vista Satelital': capaSatelite, 'Mapa Urbano': capaUrbana }).addTo(mapLeaflet);
+
+                const capaMarcadores = L.layerGroup().addTo(mapLeaflet);
+
+                function renderizarMapa() {
+                    capaMarcadores.clearLayers();
+                    const modo = modoColorEl ? modoColorEl.value : 'secretaria';
+                    const estFiltro = filtroEstEl ? filtroEstEl.value : '';
+
+                    const filtrados = proyectosMapa.filter(function (p) {
+                        return !estFiltro || p.estado === estFiltro;
+                    });
+
+                    if (contadorEl) {
+                        contadorEl.textContent = '(' + filtrados.length + ' proyecto/s en mapa)';
+                    }
+
+                    const leyendaMap = {};
+                    const bounds = [];
+
+                    filtrados.forEach(function (p) {
+                        const colorPin = modo === 'estado' ? p.estado_color : p.secretaria_color;
+                        const etiquetaLeyenda = modo === 'estado' ? p.estado_display : (p.secretaria_codigo || p.secretaria);
+                        if (etiquetaLeyenda && !leyendaMap[etiquetaLeyenda]) {
+                            leyendaMap[etiquetaLeyenda] = colorPin;
+                        }
+
+                        const pinIcon = L.divIcon({
+                            className: 'custom-leaflet-pin',
+                            html:
+                                '<div style="width:32px;height:32px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:' + colorPin + ';border:2.5px solid #ffffff;box-shadow:0 3px 10px rgba(15,23,42,0.35);display:flex;align-items:center;justify-content:center;">' +
+                                '<i class="fa-solid fa-diagram-project" style="transform:rotate(45deg);color:#ffffff;font-size:12px;"></i>' +
+                                '</div>',
+                            iconSize: [32, 32],
+                            iconAnchor: [16, 32],
+                            popupAnchor: [0, -30]
+                        });
+
+                        const marker = L.marker([p.lat, p.lng], { icon: pinIcon });
+
+                        const enlaceHtml = p.url
+                            ? '<div style="margin-top:8px;"><a href="' + p.url + '" style="color:#1d4ed8;font-weight:700;text-decoration:none;">Ver detalle del proyecto &rarr;</a></div>'
+                            : '';
+                        const ubicHtml = p.ubicacion
+                            ? '<div style="color:#475569;font-size:11.5px;margin-top:2px;"><i class="fa-solid fa-location-dot"></i> ' + p.ubicacion.replace(/</g, '&lt;') + '</div>'
+                            : '';
+
+                        marker.bindPopup(
+                            '<div style="min-width:220px;font-family:Ubuntu,sans-serif;font-size:12.5px;line-height:1.45;">' +
+                            '<strong style="font-size:13.5px;color:#0f172a;display:block;">' + p.nombre.replace(/</g, '&lt;') + '</strong>' +
+                            ubicHtml +
+                            '<div style="margin-top:6px;">' +
+                            '<span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;color:#fff;background:' + p.secretaria_color + ';margin-right:4px;">' + (p.secretaria_codigo || '') + '</span>' +
+                            '<span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;color:#fff;background:' + p.estado_color + ';">' + p.estado_display + '</span>' +
+                            '</div>' +
+                            '<div style="margin-top:6px;color:#334155;">' +
+                            '<b>Avance:</b> ' + p.avance.toFixed(1) + '%<br>' +
+                            '<b>MCA:</b> ' + fmtARS(p.mca) + ' · <b>Pagado:</b> ' + fmtARS(p.pagado) +
+                            '</div>' +
+                            enlaceHtml +
+                            '</div>'
+                        );
+                        marker.addTo(capaMarcadores);
+                        bounds.push([p.lat, p.lng]);
+                    });
+
+                    if (leyendaEl) {
+                        leyendaEl.innerHTML = '';
+                        Object.keys(leyendaMap).forEach(function (k) {
+                            const chip = document.createElement('span');
+                            chip.style.cssText = 'display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-size:11.5px;font-weight:700;background:#f8fafc;border:1px solid #e2e8f0;color:#334155;';
+                            chip.innerHTML = '<span style="width:10px;height:10px;border-radius:50%;background:' + leyendaMap[k] + ';display:inline-block;"></span>' + k;
+                            leyendaEl.appendChild(chip);
+                        });
+                        if (filtrados.length === 0) {
+                            leyendaEl.innerHTML = '<span class="muted" style="font-size:12px;">No hay proyectos con ubicación marcada en el mapa para estos filtros.</span>';
+                        }
+                    }
+
+                    if (bounds.length > 0) {
+                        mapLeaflet.fitBounds(bounds, { padding: [36, 36], maxZoom: 15 });
+                    }
+                }
+
+                if (modoColorEl) modoColorEl.addEventListener('change', renderizarMapa);
+                if (filtroEstEl) filtroEstEl.addEventListener('change', renderizarMapa);
+
+                document.querySelectorAll('.stats-tab-btn').forEach(function (btn) {
+                    btn.addEventListener('click', function () {
+                        if (btn.getAttribute('data-tab') === 'tab-mapa') {
+                            setTimeout(function () {
+                                mapLeaflet.invalidateSize();
+                                renderizarMapa();
+                            }, 70);
+                        }
+                    });
+                });
+
+                renderizarMapa();
+            }
         })
         .catch(function (err) {
             console.error('Error en Estadísticas:', err);

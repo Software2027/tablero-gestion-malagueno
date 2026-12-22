@@ -255,6 +255,25 @@ class Proyecto(models.Model):
     fecha_programada = models.DateField(null=True, blank=True, verbose_name="Fecha Programada")
     fecha_inicio_real = models.DateField(null=True, blank=True, verbose_name="Fecha de Inicio Real")
     fecha_fin_real = models.DateField(null=True, blank=True, verbose_name="Fecha de Fin Real")
+    latitud = models.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        null=True,
+        blank=True,
+        verbose_name="Latitud"
+    )
+    longitud = models.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        null=True,
+        blank=True,
+        verbose_name="Longitud"
+    )
+    ubicacion_referencia = models.CharField(
+        max_length=255,
+        blank=True,
+        verbose_name="Referencia de Ubicación"
+    )
     estado = models.CharField(
         max_length=20,
         choices=Estado.choices,
@@ -1277,6 +1296,8 @@ class EventoAgenda(models.Model):
     proyecto = models.ForeignKey(
         Proyecto,
         on_delete=models.CASCADE,
+        null=True,
+        blank=True,
         related_name="eventos_agenda",
         verbose_name="Proyecto Vinculado"
     )
@@ -1362,6 +1383,7 @@ class Notificacion(models.Model):
         VALIDACION_RECHAZADA = 'VALIDACION_RECHAZADA', 'Validación Rechazada'
         SEGUIMIENTO = 'SEGUIMIENTO', 'Actualización / Requerimiento'
         AGENDA = 'AGENDA', 'Convocatoria de Agenda'
+        CHAT_PROYECTO = 'CHAT_PROYECTO', 'Chat Interno de Proyecto'
 
     usuario = models.ForeignKey(
         User,
@@ -1390,4 +1412,119 @@ class Notificacion(models.Model):
     def __str__(self):
         estado = "Leída" if self.leida else "Nueva"
         return f"[{estado}] {self.usuario.username}: {self.titulo}"
+
+
+def ruta_archivo_chat_proyecto(instance, filename):
+    """
+    Genera la ruta estructurada para archivos del chat interno:
+    media/chat_proyectos/proyecto_<id>_<nombre_normalizado>/%Y/%m/<archivo_normalizado.ext>
+    """
+    import os
+    import re
+    import unicodedata
+    from datetime import datetime
+
+    proy = instance.mensaje.proyecto if instance.mensaje_id else None
+    nombre_proy = proy.nombre if proy and proy.nombre else f"proyecto_{proy.pk if proy else 'general'}"
+
+    def _norm(txt):
+        s = unicodedata.normalize('NFKD', str(txt)).encode('ascii', 'ignore').decode('utf-8').lower()
+        s = re.sub(r'\s+', '_', s)
+        s = re.sub(r'[^a-z0-9_-]', '', s)
+        return re.sub(r'_+', '_', s).strip('_')
+
+    subcarpeta = _norm(nombre_proy)[:50] or 'general'
+    proy_id = proy.pk if proy else '0'
+    base, ext = os.path.splitext(filename or 'archivo')
+    archivo_norm = (_norm(base)[:80] or 'archivo') + ext.lower()
+    hoy = datetime.now()
+    return f"chat_proyectos/proyecto_{proy_id}_{subcarpeta}/{hoy:%Y}/{hoy:%m}/{archivo_norm}"
+
+
+class MensajeProyecto(models.Model):
+    """Mensaje inmutable del chat interno de un Proyecto (integrantes e invitados)."""
+    proyecto = models.ForeignKey(
+        Proyecto,
+        on_delete=models.CASCADE,
+        related_name="mensajes_chat",
+        verbose_name="Proyecto"
+    )
+    autor = models.ForeignKey(
+        User,
+        on_delete=models.PROTECT,
+        related_name="mensajes_chat_proyecto",
+        verbose_name="Autor"
+    )
+    contenido = models.TextField(blank=True, verbose_name="Mensaje")
+    creado_en = models.DateTimeField(auto_now_add=True, verbose_name="Fecha y Hora")
+
+    class Meta:
+        verbose_name = "Mensaje de Chat del Proyecto"
+        verbose_name_plural = "Mensajes de Chat del Proyecto"
+        ordering = ['creado_en', 'id']
+
+    def __str__(self):
+        return f"Chat #{self.proyecto_id} - {self.autor.username} ({self.creado_en:%d/%m/%Y %H:%M})"
+
+
+class ArchivoChatProyecto(models.Model):
+    """Archivo multimedia o documento adjunto a un mensaje del chat del proyecto."""
+    mensaje = models.ForeignKey(
+        MensajeProyecto,
+        on_delete=models.CASCADE,
+        related_name="archivos",
+        verbose_name="Mensaje"
+    )
+    archivo = models.FileField(
+        upload_to=ruta_archivo_chat_proyecto,
+        max_length=500,
+        verbose_name="Archivo Adjunto"
+    )
+    nombre_original = models.CharField(max_length=255, verbose_name="Nombre Original")
+    tipo_mime = models.CharField(max_length=100, blank=True, verbose_name="Tipo MIME")
+    tamano_bytes = models.PositiveIntegerField(default=0, verbose_name="Tamaño en Bytes")
+    subido_el = models.DateTimeField(auto_now_add=True, verbose_name="Fecha de Subida")
+
+    class Meta:
+        verbose_name = "Archivo de Chat"
+        verbose_name_plural = "Archivos de Chat"
+        ordering = ['subido_el']
+
+    @property
+    def tamano_megabytes(self):
+        return round(self.tamano_bytes / (1024 * 1024), 2)
+
+    def clean(self):
+        super().clean()
+        if self.archivo and self.archivo.size > 40 * 1024 * 1024:
+            raise ValidationError({'archivo': 'El archivo excede el límite permitido de 40 MB.'})
+
+    def __str__(self):
+        return self.nombre_original
+
+
+class LecturaChatProyecto(models.Model):
+    """Registro liviano de última lectura de chat por usuario y proyecto."""
+    proyecto = models.ForeignKey(
+        Proyecto,
+        on_delete=models.CASCADE,
+        related_name="lecturas_chat",
+        verbose_name="Proyecto",
+    )
+    usuario = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name="lecturas_chat_proyecto",
+        verbose_name="Usuario",
+    )
+    ultimo_mensaje_id = models.PositiveIntegerField(default=0, verbose_name="Último Mensaje Leído ID")
+    actualizado_en = models.DateTimeField(auto_now=True, verbose_name="Última Lectura")
+
+    class Meta:
+        verbose_name = "Lectura de Chat de Proyecto"
+        verbose_name_plural = "Lecturas de Chat de Proyecto"
+        unique_together = ('proyecto', 'usuario')
+
+    def __str__(self):
+        return f"Lectura Chat #{self.proyecto_id} - {self.usuario.username} (msg {self.ultimo_mensaje_id})"
 

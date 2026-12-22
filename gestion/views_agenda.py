@@ -117,6 +117,20 @@ class AgendaListView(PermisoRequeridoMixin, ListView):
         if estado:
             qs = qs.filter(estado=estado)
 
+        alcance_ev = self.request.GET.get('alcance_ev', '').strip()
+        if alcance_ev == 'oficiales':
+            qs = qs.filter(
+                Q(proyecto__isnull=False)
+                | Q(creado_por__is_superuser=True)
+                | Q(creado_por__perfil__rol__in=[PerfilUsuario.Rol.ASESORIA, PerfilUsuario.Rol.INTENDENCIA])
+            ).distinct()
+        elif alcance_ev == 'propios':
+            qs = qs.filter(creado_por=self.request.user)
+        elif alcance_ev == 'sin_proyecto':
+            qs = qs.filter(proyecto__isnull=True)
+        elif alcance_ev == 'con_proyecto':
+            qs = qs.filter(proyecto__isnull=False)
+
         fecha_desde = self.request.GET.get('fecha_desde')
         if fecha_desde:
             try:
@@ -142,16 +156,23 @@ class AgendaListView(PermisoRequeridoMixin, ListView):
         context['secretarias'] = Area.objects.filter(activo=True).order_by('nombre')
         context['estados'] = EventoAgenda.Estado.choices
         context['filtros_activos'] = self.request.GET
+        for ev in context.get('eventos', []):
+            ev.puede_editar = puede(self.request.user, 'editar_evento_agenda', ev)
         return context
 
 
 class EventoAgendaCreateView(PermisoRequeridoMixin, CreateView):
-    """Creación de evento en Agenda (exclusivo ASESORIA y DEV)."""
+    """Creación de evento en Agenda (compartidos: DEV/INTENDENCIA/ASESORIA; propios: resto salvo PUBLICO)."""
     model = EventoAgenda
     form_class = EventoAgendaForm
     template_name = 'gestion/agenda/evento_agenda_modal.html'
     success_url = reverse_lazy('gestion:agenda_calendar')
-    permiso_requerido = 'gestionar_agenda'
+    permiso_requerido = 'crear_evento_agenda'
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs['usuario'] = self.request.user
+        return kwargs
 
     def get_initial(self):
         initial = super().get_initial()
@@ -164,28 +185,42 @@ class EventoAgendaCreateView(PermisoRequeridoMixin, CreateView):
         form.instance.creado_por = self.request.user
         form.instance._current_user = self.request.user
         response = super().form_valid(form)
-        receptores = list(self.object.requiere_secretarios.all()) + list(self.object.requiere_directores.all())
-        if self.object.requiere_intendente:
-            receptores.extend(usuarios_por_roles(PerfilUsuario.Rol.INTENDENCIA))
-        notificar_usuarios(
-            receptores,
-            Notificacion.Tipo.AGENDA,
-            f"Convocatoria a Agenda: {self.object.titulo}",
-            f"Evento programado para el {self.object.fecha_inicio:%d/%m/%Y %H:%M} vinculado al proyecto '{self.object.proyecto.nombre}'.",
-            url_destino=reverse('gestion:agenda_calendar'),
-            excluir_user=self.request.user,
-        )
+        if form.puede_convocar_roles:
+            receptores = list(self.object.requiere_secretarios.all()) + list(self.object.requiere_directores.all())
+            if self.object.requiere_intendente:
+                receptores.extend(usuarios_por_roles(PerfilUsuario.Rol.INTENDENCIA))
+            if receptores:
+                proy_txt = (
+                    f"vinculado al proyecto '{self.object.proyecto.nombre}'"
+                    if self.object.proyecto_id else "sin proyecto vinculado"
+                )
+                notificar_usuarios(
+                    receptores,
+                    Notificacion.Tipo.AGENDA,
+                    f"Convocatoria a Agenda: {self.object.titulo}",
+                    f"Evento programado para el {self.object.fecha_inicio:%d/%m/%Y %H:%M} ({proy_txt}).",
+                    url_destino=reverse('gestion:agenda_calendar'),
+                    excluir_user=self.request.user,
+                )
         messages.success(self.request, f'Evento "{self.object.titulo}" programado en la Agenda.')
         return response
 
 
 class EventoAgendaUpdateView(PermisoRequeridoMixin, UpdateView):
-    """Edición de evento en Agenda (exclusivo ASESORIA y DEV)."""
+    """Edición de evento en Agenda (ASESORIA/DEV cualquiera; demás roles solo eventos propios)."""
     model = EventoAgenda
     form_class = EventoAgendaForm
     template_name = 'gestion/agenda/evento_agenda_modal.html'
     success_url = reverse_lazy('gestion:agenda_calendar')
-    permiso_requerido = 'gestionar_agenda'
+    permiso_requerido = 'editar_evento_agenda'
+
+    def get_objeto_permiso(self):
+        return self.get_object()
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs['usuario'] = self.request.user
+        return kwargs
 
     def get_initial(self):
         initial = super().get_initial()
@@ -202,11 +237,13 @@ class EventoAgendaUpdateView(PermisoRequeridoMixin, UpdateView):
 
 
 class EventoAgendaDeleteView(PermisoRequeridoMixin, View):
-    """Eliminación de evento en Agenda (exclusivo ASESORIA y DEV)."""
-    permiso_requerido = 'gestionar_agenda'
+    """Eliminación de evento en Agenda (ASESORIA/DEV cualquiera; demás roles solo eventos propios)."""
+    permiso_requerido = 'ver_agenda'
 
     def post(self, request, pk):
         evento = get_object_or_404(EventoAgenda, pk=pk)
+        if not puede(request.user, 'editar_evento_agenda', evento):
+            return denegar_permiso(request, "No tenés permisos para eliminar este evento de la Agenda.")
         titulo = evento.titulo
         evento.delete()
         messages.info(request, f'El evento "{titulo}" fue eliminado de la Agenda.')
@@ -240,11 +277,12 @@ class AgendaApiEventosView(PermisoRequeridoMixin, View):
         secretaria_id = request.GET.get('secretaria', '').strip()
         direccion_id = request.GET.get('direccion', '').strip()
         estado_ev = request.GET.get('estado', '').strip()
+        alcance_ev = request.GET.get('alcance_ev', '').strip()
         q_texto = request.GET.get('q', '').strip()
 
         eventos_json = []
 
-        if incluir_planificacion and not estado_ev and tipo_filtro in ('todos', 'proyectos'):
+        if incluir_planificacion and not estado_ev and not alcance_ev and tipo_filtro in ('todos', 'proyectos'):
             # Capa 1A: Fechas programadas de proyectos (solo lectura)
             proyectos = queryset_proyectos_visibles(user).filter(fecha_programada__isnull=False).select_related('eje', 'secretaria_responsable')
             if q_texto:
@@ -328,7 +366,7 @@ class AgendaApiEventosView(PermisoRequeridoMixin, View):
                         }
                     })
 
-        if incluir_planificacion and not estado_ev and tipo_filtro in ('todos', 'tareas'):
+        if incluir_planificacion and not estado_ev and not alcance_ev and tipo_filtro in ('todos', 'tareas'):
             # Capa 1B: Fechas de planificación de tareas visibles
             tareas_plan = queryset_tareas_visibles(user).filter(
                 fecha_limite__isnull=False, archivado=False
@@ -432,6 +470,18 @@ class AgendaApiEventosView(PermisoRequeridoMixin, View):
                 ).distinct()
             if estado_ev:
                 eventos = eventos.filter(estado=estado_ev)
+            if alcance_ev == 'oficiales':
+                eventos = eventos.filter(
+                    Q(proyecto__isnull=False)
+                    | Q(creado_por__is_superuser=True)
+                    | Q(creado_por__perfil__rol__in=[PerfilUsuario.Rol.ASESORIA, PerfilUsuario.Rol.INTENDENCIA])
+                ).distinct()
+            elif alcance_ev == 'propios':
+                eventos = eventos.filter(creado_por=user)
+            elif alcance_ev == 'sin_proyecto':
+                eventos = eventos.filter(proyecto__isnull=True)
+            elif alcance_ev == 'con_proyecto':
+                eventos = eventos.filter(proyecto__isnull=False)
             if q_texto:
                 eventos = eventos.filter(
                     Q(titulo__icontains=q_texto)
@@ -440,6 +490,7 @@ class AgendaApiEventosView(PermisoRequeridoMixin, View):
                 )
 
             for ev in eventos:
+                editable_ev = puede(user, 'editar_evento_agenda', ev)
                 eventos_json.append({
                     'id': f'ev-{ev.pk}',
                     'title': ev.titulo,
@@ -451,15 +502,15 @@ class AgendaApiEventosView(PermisoRequeridoMixin, View):
                         'tipo': 'evento_agenda',
                         'evento_id': ev.pk,
                         'proyecto_id': ev.proyecto_id,
-                        'proyecto_nombre': ev.proyecto.nombre,
-                        'proyecto_url': reverse('gestion:proyecto_detail', kwargs={'pk': ev.proyecto_id}),
-                        'edit_url': reverse('gestion:evento_update', kwargs={'pk': ev.pk}) if puede_gestionar else '',
-                        'delete_url': reverse('gestion:evento_delete', kwargs={'pk': ev.pk}) if puede_gestionar else '',
+                        'proyecto_nombre': ev.proyecto.nombre if ev.proyecto_id else 'Sin proyecto vinculado (Evento independiente)',
+                        'proyecto_url': reverse('gestion:proyecto_detail', kwargs={'pk': ev.proyecto_id}) if ev.proyecto_id else '',
+                        'edit_url': reverse('gestion:evento_update', kwargs={'pk': ev.pk}) if editable_ev else '',
+                        'delete_url': reverse('gestion:evento_delete', kwargs={'pk': ev.pk}) if editable_ev else '',
                         'estado': ev.get_estado_display(),
                         'ubicacion': ev.ubicacion or 'A confirmar',
                         'descripcion': ev.descripcion or '',
                         'participantes': ev.participantes,
-                        'editable': puede_gestionar,
+                        'editable': editable_ev,
                     }
                 })
 

@@ -13,7 +13,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from gestion.models import (
-    Area, Direccion, Eje, Proyecto, Tarea, EventoAgenda, PerfilUsuario, AuditLog
+    Area, Direccion, Eje, Proyecto, Tarea, EventoAgenda, PerfilUsuario, AuditLog, Notificacion
 )
 from gestion.forms import EventoAgendaForm
 
@@ -118,10 +118,10 @@ class AgendaModuloTestCase(TestCase):
         self.assertEqual(self.client.get(reverse('gestion:agenda_list')).status_code, 403)
         self.assertEqual(self.client.get(reverse('gestion:agenda_api_eventos')).status_code, 403)
 
-        # 2. INTENDENCIA ve solo eventos donde requiere_intendente=True y NO fechas de proyectos/tareas; 403 en edición
+        # 2. INTENDENCIA ve solo eventos donde requiere_intendente=True o propios; puede crear pero 403 al editar ajenos
         self.client.force_login(self.u_int)
         self.assertEqual(self.client.get(reverse('gestion:agenda_calendar')).status_code, 200)
-        self.assertEqual(self.client.get(reverse('gestion:evento_create')).status_code, 403)
+        self.assertEqual(self.client.get(reverse('gestion:evento_create')).status_code, 200)
         self.assertEqual(self.client.get(reverse('gestion:evento_update', kwargs={'pk': ev_obras.pk})).status_code, 403)
         resp_api_int = self.client.get(reverse('gestion:agenda_api_eventos'))
         self.assertEqual(resp_api_int.status_code, 200)
@@ -270,3 +270,62 @@ class AgendaModuloTestCase(TestCase):
         )
         resp_det_despues = self.client.get(reverse('gestion:proyecto_detail', kwargs={'pk': self.proy_salud.pk}))
         self.assertNotContains(resp_det_despues, 'Planificar evento en Agenda')
+
+    def test_eventos_independientes_sin_proyecto_y_permisos_por_rol(self):
+        fecha_ev = (timezone.now() + timedelta(days=3)).strftime('%Y-%m-%dT%H:%M')
+
+        # 1. INTENDENCIA crea evento sin proyecto convocando a Secretaría y Dirección
+        self.client.force_login(self.u_int)
+        resp_int = self.client.post(reverse('gestion:evento_create'), {
+            'proyecto': '',
+            'estado': EventoAgenda.Estado.PROGRAMADO,
+            'titulo': 'Acto Institucional Sin Proyecto',
+            'descripcion': 'Reunión general',
+            'fecha_inicio': fecha_ev,
+            'ubicacion': 'Salón Municipal',
+            'requiere_intendente': 'on',
+            'requiere_secretarios': [self.u_sec_obras.pk],
+            'requiere_directores': [self.u_dir_vial.pk],
+        })
+        self.assertEqual(resp_int.status_code, 302)
+        ev_int = EventoAgenda.objects.get(titulo='Acto Institucional Sin Proyecto')
+        self.assertIsNone(ev_int.proyecto)
+        self.assertEqual(ev_int.fecha_fin, ev_int.fecha_inicio + timedelta(hours=1))
+        self.assertTrue(Notificacion.objects.filter(usuario=self.u_sec_obras, tipo=Notificacion.Tipo.AGENDA).exists())
+        self.assertTrue(Notificacion.objects.filter(usuario=self.u_dir_vial, tipo=Notificacion.Tipo.AGENDA).exists())
+
+        # 2. SECRETARIA crea evento personal en su propia agenda (sin convocatoria externa)
+        self.client.force_login(self.u_sec_obras)
+        resp_sec_get = self.client.get(reverse('gestion:evento_create'))
+        self.assertEqual(resp_sec_get.status_code, 200)
+        self.assertNotContains(resp_sec_get, 'id_proyecto')
+        self.assertNotContains(resp_sec_get, 'id_requiere_secretarios')
+
+        resp_sec_post = self.client.post(reverse('gestion:evento_create'), {
+            'estado': EventoAgenda.Estado.PROGRAMADO,
+            'titulo': 'Reunión Interna Obras',
+            'fecha_inicio': fecha_ev,
+            'ubicacion': 'Oficina Obras',
+        })
+        self.assertEqual(resp_sec_post.status_code, 302)
+        ev_sec = EventoAgenda.objects.get(titulo='Reunión Interna Obras')
+        self.assertEqual(ev_sec.creado_por, self.u_sec_obras)
+
+        # Puede editar su propio evento, pero recibe 403 al intentar editar el evento creado por Intendencia
+        self.assertEqual(self.client.get(reverse('gestion:evento_update', kwargs={'pk': ev_sec.pk})).status_code, 200)
+        self.assertEqual(self.client.get(reverse('gestion:evento_update', kwargs={'pk': ev_int.pk})).status_code, 403)
+
+        # API y Lista renderizan sin errores cuando proyecto es None
+        resp_api = self.client.get(reverse('gestion:agenda_api_eventos') + '?tipo=eventos')
+        self.assertEqual(resp_api.status_code, 200)
+        titulos = [e['title'] for e in resp_api.json()]
+        self.assertIn('Acto Institucional Sin Proyecto', titulos)
+        self.assertIn('Reunión Interna Obras', titulos)
+        self.assertEqual(self.client.get(reverse('gestion:agenda_list')).status_code, 200)
+
+        # Filtro alcance_ev=propios muestra solo el creado por u_sec_obras; sin_proyecto muestra los independientes
+        titulos_propios = [e['title'] for e in self.client.get(reverse('gestion:agenda_api_eventos') + '?alcance_ev=propios').json()]
+        self.assertEqual(titulos_propios, ['Reunión Interna Obras'])
+        titulos_sin_proy = [e['title'] for e in self.client.get(reverse('gestion:agenda_api_eventos') + '?alcance_ev=sin_proyecto').json()]
+        self.assertIn('Acto Institucional Sin Proyecto', titulos_sin_proy)
+        self.assertIn('Reunión Interna Obras', titulos_sin_proy)

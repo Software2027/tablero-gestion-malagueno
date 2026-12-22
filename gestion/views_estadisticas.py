@@ -13,6 +13,7 @@ from django.conf import settings
 from django.core.cache import cache
 from django.db.models import Q
 from django.http import HttpResponse, JsonResponse
+from django.urls import reverse
 from django.views.generic import TemplateView, View
 
 from .models import Eje, Proyecto, Tarea, Area, Direccion, Barrio, PerfilUsuario
@@ -268,6 +269,41 @@ def _construir_datasets_estadisticas(tareas_qs, proyectos_qs, user=None):
 
     barrios_ordenados = sorted(barrios_map.items(), key=lambda x: x[1]['mca'], reverse=True)[:12]
 
+    # g. Mapa interactivo de proyectos georreferenciados
+    colores_estado_proy = {
+        Proyecto.Estado.PLANIFICADO: '#64748b',
+        Proyecto.Estado.EN_EJECUCION: '#2563eb',
+        Proyecto.Estado.BLOQUEADO: '#dc2626',
+        Proyecto.Estado.PARA_VALIDAR: '#7c3aed',
+        Proyecto.Estado.FINALIZADO: '#16a34a',
+        Proyecto.Estado.CANCELADO: '#475569',
+    }
+    mapa_proyectos = []
+    for p in proyectos_list:
+        if p.latitud is not None and p.longitud is not None:
+            mapa_proyectos.append({
+                'id': p.pk,
+                'nombre': p.nombre,
+                'lat': float(p.latitud),
+                'lng': float(p.longitud),
+                'ubicacion': p.ubicacion_referencia or '',
+                'eje': p.eje.nombre if p.eje_id else '',
+                'secretaria': p.secretaria_responsable.nombre if p.secretaria_responsable_id else '',
+                'secretaria_codigo': p.secretaria_responsable.codigo if p.secretaria_responsable_id else '',
+                'secretaria_color': (
+                    p.secretaria_responsable.color_identificador
+                    if p.secretaria_responsable_id and p.secretaria_responsable.color_identificador
+                    else '#338c33'
+                ),
+                'estado': p.estado,
+                'estado_display': p.get_estado_display(),
+                'estado_color': colores_estado_proy.get(p.estado, '#338c33'),
+                'avance': float(p.avance_ponderado or 0),
+                'mca': float(p.mca_calculado or 0),
+                'pagado': float(p.total_pagado or 0),
+                'url': '' if rol == PerfilUsuario.Rol.PUBLICO else reverse('gestion:proyecto_detail', kwargs={'pk': p.pk}),
+            })
+
     return {
         'avance_por_eje': {
             'labels': ejes_labels,
@@ -300,6 +336,7 @@ def _construir_datasets_estadisticas(tareas_qs, proyectos_qs, user=None):
             'cantidades': [b[1]['count'] for b in barrios_ordenados],
             'mca': [float(b[1]['mca']) for b in barrios_ordenados],
         },
+        'mapa_proyectos': mapa_proyectos,
         'resumen': {
             'total_tareas': len(tareas_list),
             'total_proyectos': len(proyectos_list),
@@ -347,12 +384,24 @@ class EstadisticasDashboardView(PermisoRequeridoMixin, TemplateView):
                     conteo_semaforo[info['estado']] = conteo_semaforo.get(info['estado'], 0) + 1
                 propias_proy = proyectos_qs.filter(secretaria_responsable=sec_usuario).count()
                 comp_proy = proyectos_qs.exclude(secretaria_responsable=sec_usuario).distinct().count()
-                propias_tar = tareas_qs.filter(direccion_id__in=dir_ids).count()
-                comp_tar = tareas_qs.exclude(direccion_id__in=dir_ids).distinct().count()
+                t_propias_qs = tareas_qs.filter(direccion=dir_usuario) if dir_usuario else tareas_qs.filter(direccion_id__in=dir_ids)
+                t_comp_qs = tareas_qs.exclude(direccion_id__in=dir_ids).distinct()
+                propias_tar = t_propias_qs.count()
+                comp_tar = t_comp_qs.count()
+                cumpl_propias = calcular_semaforo_area(sec_usuario, tareas_qs=t_propias_qs)
+                cumpl_compartidas = calcular_semaforo_area(sec_usuario, tareas_qs=t_comp_qs)
+                cumpl_supervision = None
+                if hijas_qs.exists():
+                    t_sup_qs = tareas_qs.filter(direccion_id__in=[h.pk for h in hijas_qs])
+                    if t_sup_qs.exists():
+                        cumpl_supervision = calcular_semaforo_area(sec_usuario, tareas_qs=t_sup_qs)
                 matriz_areas.append({
                     'area': sec_usuario,
                     'dependencia': dir_usuario,
                     'semaforo': info,
+                    'cumpl_propias': cumpl_propias,
+                    'cumpl_compartidas': cumpl_compartidas,
+                    'cumpl_supervision': cumpl_supervision,
                     'finanzas': consolidar_metricas_financieras(tareas_qs),
                     'propias_proyectos': propias_proy,
                     'compartidos_proyectos': comp_proy,
@@ -378,13 +427,18 @@ class EstadisticasDashboardView(PermisoRequeridoMixin, TemplateView):
                 comp_proy = proyectos_qs.filter(
                     direcciones_intervinientes__area=a
                 ).exclude(secretaria_responsable=a).distinct().count()
-                propias_tar = tareas_qs.filter(area_principal=a).count()
-                comp_tar = tareas_qs.filter(
+                propias_tar_qs = tareas_qs.filter(area_principal=a)
+                comp_tar_qs = tareas_qs.filter(
                     Q(direcciones_invitadas__area=a) | Q(area_principal=a, es_otra=True)
-                ).distinct().count()
+                ).distinct()
+                propias_tar = propias_tar_qs.count()
+                comp_tar = comp_tar_qs.count()
                 matriz_areas.append({
                     'area': a,
                     'semaforo': info,
+                    'cumpl_propias': calcular_semaforo_area(a, tareas_qs=propias_tar_qs),
+                    'cumpl_compartidas': calcular_semaforo_area(a, tareas_qs=comp_tar_qs),
+                    'cumpl_supervision': None,
                     'finanzas': consolidar_metricas_financieras(tareas_qs),
                     'propias_proyectos': propias_proy,
                     'compartidos_proyectos': comp_proy,
@@ -410,12 +464,16 @@ class EstadisticasDashboardView(PermisoRequeridoMixin, TemplateView):
                     direcciones_intervinientes__area=a
                 ).exclude(secretaria_responsable=a).distinct().count()
                 propias_tar = tareas_area.count()
-                comp_tar = tareas_qs.filter(
+                comp_tar_qs = tareas_qs.filter(
                     Q(direcciones_invitadas__area=a) | Q(area_principal=a, es_otra=True)
-                ).distinct().count()
+                ).distinct()
+                comp_tar = comp_tar_qs.count()
                 matriz_areas.append({
                     'area': a,
                     'semaforo': info,
+                    'cumpl_propias': info,
+                    'cumpl_compartidas': calcular_semaforo_area(a, tareas_qs=comp_tar_qs),
+                    'cumpl_supervision': None,
                     'finanzas': consolidar_metricas_financieras(tareas_area),
                     'propias_proyectos': propias_proy,
                     'compartidos_proyectos': comp_proy,
@@ -427,6 +485,51 @@ class EstadisticasDashboardView(PermisoRequeridoMixin, TemplateView):
         context['conteo_semaforo'] = conteo_semaforo
         context['mostrar_tab_semaforo'] = mostrar_tab_semaforo
         context['titulo_tab_semaforo'] = titulo_tab_semaforo
+
+        if rol in (PerfilUsuario.Rol.DIRECCION, PerfilUsuario.Rol.SUBDIRECCION, PerfilUsuario.Rol.SECRETARIA) and matriz_areas:
+            f0 = matriz_areas[0]
+            etiqueta_cumpl = (
+                dir_usuario.nombre if dir_usuario
+                else (sec_usuario.codigo if sec_usuario else 'Mi Área')
+            )
+            sup_info = f0.get('cumpl_supervision')
+            context['resumen_cumplimiento'] = {
+                'etiqueta': etiqueta_cumpl,
+                'propio_pct': f0['cumpl_propias']['porcentaje_cumplimiento'],
+                'propio_total': f0['cumpl_propias']['total_tareas'],
+                'comp_pct': f0['cumpl_compartidas']['porcentaje_cumplimiento'],
+                'comp_total': f0['cumpl_compartidas']['total_tareas'],
+                'sup_pct': sup_info['porcentaje_cumplimiento'] if sup_info else 0,
+                'sup_total': sup_info['total_tareas'] if sup_info else 0,
+            }
+        else:
+            if len(matriz_areas) == 1:
+                f0 = matriz_areas[0]
+                context['resumen_cumplimiento'] = {
+                    'etiqueta': f0['area'].codigo,
+                    'propio_pct': f0['cumpl_propias']['porcentaje_cumplimiento'],
+                    'propio_total': f0['cumpl_propias']['total_tareas'],
+                    'comp_pct': f0['cumpl_compartidas']['porcentaje_cumplimiento'],
+                    'comp_total': f0['cumpl_compartidas']['total_tareas'],
+                    'sup_pct': 0,
+                    'sup_total': 0,
+                }
+            else:
+                tot_g = tareas_qs.count()
+                fin_g = tareas_qs.filter(estado=Tarea.ESTADO_FINALIZADA).count()
+                comp_qs_g = tareas_qs.filter(Q(es_otra=True) | Q(direcciones_invitadas__isnull=False)).distinct()
+                tot_cg = comp_qs_g.count()
+                fin_cg = comp_qs_g.filter(estado=Tarea.ESTADO_FINALIZADA).count()
+                context['resumen_cumplimiento'] = {
+                    'etiqueta': 'Global',
+                    'propio_pct': round((fin_g / tot_g) * 100, 1) if tot_g else 0.0,
+                    'propio_total': tot_g,
+                    'comp_pct': round((fin_cg / tot_cg) * 100, 1) if tot_cg else 0.0,
+                    'comp_total': tot_cg,
+                    'sup_pct': 0,
+                    'sup_total': 0,
+                }
+
         context['finanzas_resumen'] = consolidar_metricas_financieras(tareas_qs)
         context['total_proyectos'] = proyectos_qs.count()
         context['total_tareas'] = tareas_qs.count()
